@@ -259,9 +259,20 @@
     await loadDashboardSummary();
   }
 
+  function clearTxFieldHighlights() {
+    [
+      txTypeInput,
+      txAmountInput,
+      txCategoryInput,
+      txDateInput,
+      txDescriptionInput,
+    ].forEach((el) => el.classList.remove("dash-input-invalid"));
+  }
+
   async function handleAddTransaction(event) {
     event.preventDefault();
     clearDashStatus();
+    clearTxFieldHighlights();
 
     const payload = {
       txType: txTypeInput.value,
@@ -280,7 +291,32 @@
     );
 
     if (!ok) {
-      showDashStatus(data.error || "Please check transaction fields.", "error");
+      const fieldMap = {
+        txType: txTypeInput,
+        amount: txAmountInput,
+        category: txCategoryInput,
+        txDate: txDateInput,
+        description: txDescriptionInput,
+      };
+      const fieldMessages = [];
+      let firstInvalid = null;
+
+      if (data.fields && typeof data.fields === "object") {
+        Object.entries(data.fields).forEach(([key, msg]) => {
+          const inputEl = fieldMap[key];
+          if (inputEl) {
+            inputEl.classList.add("dash-input-invalid");
+            if (!firstInvalid) firstInvalid = inputEl;
+          }
+          if (msg) fieldMessages.push(msg);
+        });
+      }
+
+      if (firstInvalid) firstInvalid.focus();
+      showDashStatus(
+        fieldMessages.join(" ") || data.error || "Please check transaction fields.",
+        "error"
+      );
       return;
     }
 
@@ -288,6 +324,17 @@
     txDescriptionInput.value = "";
     if (payload.txDate && payload.txDate.slice(0, 7) !== monthInput.value) {
       monthInput.value = payload.txDate.slice(0, 7);
+    }
+
+    // Clear active filters if they would hide the newly added transaction.
+    if (
+      (filterType.value && filterType.value !== payload.txType) ||
+      (filterCategory.value && filterCategory.value !== payload.category) ||
+      filterSearch.value.trim()
+    ) {
+      filterType.value = "";
+      filterCategory.value = "";
+      filterSearch.value = "";
     }
 
     showDashStatus("Transaction added.", "success");
@@ -330,6 +377,17 @@
 
     budgetForm.addEventListener("submit", handleBudgetSubmit);
     txForm.addEventListener("submit", handleAddTransaction);
+
+    [
+      txTypeInput,
+      txAmountInput,
+      txCategoryInput,
+      txDateInput,
+      txDescriptionInput,
+    ].forEach((el) => {
+      el.addEventListener("input", () => el.classList.remove("dash-input-invalid"));
+      el.addEventListener("change", () => el.classList.remove("dash-input-invalid"));
+    });
 
     txList.addEventListener("click", (event) => {
       const btn = event.target.closest(".tx-delete-btn");
