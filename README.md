@@ -1,6 +1,9 @@
 # 🛡️ Workspace OS — FinTrack, TaskBoard & Security Center
 
 [![Workspace OS CI](https://github.com/kunwaradityasingh-boy/login-form-html-css/actions/workflows/ci.yml/badge.svg)](https://github.com/kunwaradityasingh-boy/login-form-html-css/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-10b981)](https://login-form-html-css.onrender.com)
+
+**Live Application:** https://login-form-html-css.onrender.com *(Free tier may take ~30–50s on cold start)*
 
 A 100% free, zero-dependency, security-hardened full-stack web application combining **FinTech Expense & Budget Analytics (`FinTrack`)**, **Kanban Issue Tracking (`TaskBoard`)**, and a **Zero-Knowledge Cybersecurity Center (`Security`)** behind a production-grade authentication engine.
 

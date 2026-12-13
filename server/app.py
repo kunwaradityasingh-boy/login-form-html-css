@@ -118,7 +118,8 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         for cookie_header in cookies or []:
             self.send_header("Set-Cookie", cookie_header)
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _check_rate_limit(self, bucket: str, limit: int, window_seconds: int = 60) -> bool:
         """Return True if request is allowed; sends 429 + Retry-After and returns False if blocked."""
@@ -264,7 +265,11 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type or "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def do_HEAD(self) -> None:
+        self.do_GET()
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)

@@ -64,7 +64,11 @@ class AuthApiTests(unittest.TestCase):
         try:
             with opener.open(req, timeout=5) as resp:
                 body = resp.read().decode("utf-8")
-                parsed = json.loads(body) if resp.headers.get_content_type() == "application/json" else {"raw": body}
+                parsed = (
+                    json.loads(body)
+                    if (body and resp.headers.get_content_type() == "application/json")
+                    else {"raw": body}
+                )
                 return resp.status, dict(resp.headers.items()), parsed
         except urllib.error.HTTPError as err:
             body = err.read().decode("utf-8")
@@ -84,6 +88,13 @@ class AuthApiTests(unittest.TestCase):
         for blocked_path in ("/server/config.py", "/.env", "/app.py", "/data/auth.db"):
             st, _, _ = self._request(opener, "GET", blocked_path)
             self.assertEqual(st, 404, f"Expected 404 for {blocked_path}")
+
+        st_head, head_headers, _ = self._request(opener, "HEAD", "/")
+        self.assertEqual(st_head, 200)
+        self.assertEqual(head_headers.get("X-Frame-Options"), "DENY")
+
+        st_health, _, _ = self._request(opener, "HEAD", "/api/health")
+        self.assertEqual(st_health, 200)
 
     def test_demo_login_session_and_csrf_protected_logout(self) -> None:
         opener = self._new_opener()
