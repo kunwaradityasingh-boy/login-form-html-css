@@ -28,6 +28,7 @@
     <link rel="stylesheet" href="css/style.css" />
     <script src="js/main.js" defer></script>
     <script src="js/dashboard.js" defer></script>
+    <script src="js/taskboard.js" defer></script>
   </head>
 
   <body>
@@ -487,8 +488,28 @@
           </div>
           <div>
             <h1 id="dash-title">FinTrack</h1>
-            <p class="dash-subtitle">Smart Expense &amp; Budget Tracker</p>
+            <p class="dash-subtitle" id="dash-subtitle">
+              Smart Expense &amp; Budget Tracker
+            </p>
           </div>
+          <nav class="workspace-tabs" aria-label="Workspaces">
+            <button
+              type="button"
+              class="ws-tab is-active"
+              data-workspace="finance"
+              aria-pressed="true"
+            >
+              FinTrack
+            </button>
+            <button
+              type="button"
+              class="ws-tab"
+              data-workspace="tasks"
+              aria-pressed="false"
+            >
+              TaskBoard
+            </button>
+          </nav>
         </div>
 
         <div class="dash-actions">
@@ -497,20 +518,40 @@
             <span class="session-expiry" id="session-expiry"></span>
           </div>
           <label class="sr-only" for="dash-month">Select Month</label>
-          <input id="dash-month" class="dash-month-input" type="month" />
+          <input
+            id="dash-month"
+            class="dash-month-input"
+            type="month"
+            data-finance-only
+          />
           <input
             id="import-csv-file"
             type="file"
             accept=".csv,text/csv"
             hidden
           />
-          <button type="button" id="import-csv-btn" class="dash-btn-secondary">
+          <button
+            type="button"
+            id="import-csv-btn"
+            class="dash-btn-secondary"
+            data-finance-only
+          >
             Import CSV
           </button>
-          <a id="export-csv-btn" class="dash-btn-secondary" href="#">
+          <a
+            id="export-csv-btn"
+            class="dash-btn-secondary"
+            href="#"
+            data-finance-only
+          >
             Export CSV
           </a>
-          <button type="button" id="print-report-btn" class="dash-btn-secondary">
+          <button
+            type="button"
+            id="print-report-btn"
+            class="dash-btn-secondary"
+            data-finance-only
+          >
             Print PDF
           </button>
           <button type="button" id="logout-btn" class="dash-btn-logout">
@@ -527,6 +568,7 @@
         hidden
       ></div>
 
+      <div id="workspace-finance">
       <section class="kpi-grid" aria-label="Monthly Summary">
         <article class="kpi-card kpi-income">
           <span class="kpi-label">Total Income</span>
@@ -781,6 +823,149 @@
             <ul id="tx-list" class="tx-list" aria-live="polite"></ul>
           </section>
         </div>
+      </div>
+      </div>
+
+      <!-- TaskBoard (Mini-Jira) Workspace -->
+      <div id="workspace-tasks" hidden>
+        <div class="task-top-grid">
+          <section class="dash-card" aria-labelledby="task-form-heading">
+            <div class="card-header">
+              <h2 id="task-form-heading">Create Issue / Task</h2>
+              <button
+                type="button"
+                id="task-cancel-edit"
+                class="dash-btn-secondary compact"
+                hidden
+              >
+                Cancel Edit
+              </button>
+            </div>
+            <form id="task-form" class="tx-form" novalidate>
+              <div>
+                <label class="dash-label" for="task-title">Title</label>
+                <input
+                  id="task-title"
+                  type="text"
+                  maxlength="100"
+                  placeholder="e.g., Fix mobile nav overflow"
+                  required
+                />
+              </div>
+
+              <div class="tx-row-2">
+                <div>
+                  <label class="dash-label" for="task-type">Issue Type</label>
+                  <select id="task-type">
+                    <option value="task">Task</option>
+                    <option value="bug">Bug</option>
+                    <option value="feature">Feature</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="dash-label" for="task-priority">Priority</label>
+                  <select id="task-priority">
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                    <option value="high">High</option>
+                    <option value="critical">Critical</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="tx-row-2">
+                <div>
+                  <label class="dash-label" for="task-status">Status</label>
+                  <select id="task-status">
+                    <option value="todo">To Do</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="done">Done</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="dash-label" for="task-due">Due Date</label>
+                  <input id="task-due" type="date" />
+                </div>
+              </div>
+
+              <div>
+                <label class="dash-label" for="task-description">Description</label>
+                <input
+                  id="task-description"
+                  type="text"
+                  maxlength="500"
+                  placeholder="Optional details or acceptance criteria"
+                />
+              </div>
+
+              <button type="submit" id="task-submit-btn" class="dash-btn-primary full">
+                Create Task
+              </button>
+            </form>
+          </section>
+
+          <section class="dash-card" aria-labelledby="activity-heading">
+            <div class="card-header">
+              <h2 id="activity-heading">Activity Audit Log</h2>
+              <span class="chart-caption">Recent events</span>
+            </div>
+            <ul id="task-activity-list" class="activity-list"></ul>
+          </section>
+        </div>
+
+        <section class="dash-card task-board-card" aria-labelledby="board-heading">
+          <div class="card-header">
+            <h2 id="board-heading">Kanban Board</h2>
+            <div class="filter-bar task-filters">
+              <label class="sr-only" for="task-filter-search">Search tasks</label>
+              <input
+                id="task-filter-search"
+                type="search"
+                maxlength="80"
+                placeholder="Search tasks..."
+              />
+              <label class="sr-only" for="task-filter-priority">Filter priority</label>
+              <select id="task-filter-priority">
+                <option value="">All Priorities</option>
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+              <label class="sr-only" for="task-filter-type">Filter type</label>
+              <select id="task-filter-type">
+                <option value="">All Types</option>
+                <option value="task">Task</option>
+                <option value="bug">Bug</option>
+                <option value="feature">Feature</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="kanban-grid">
+            <div class="kanban-col">
+              <div class="kanban-col-head">
+                <h3>To Do</h3>
+                <span class="chart-caption" id="count-todo">0</span>
+              </div>
+              <ul id="kanban-todo" class="kanban-list"></ul>
+            </div>
+            <div class="kanban-col">
+              <div class="kanban-col-head">
+                <h3>In Progress</h3>
+                <span class="chart-caption" id="count-progress">0</span>
+              </div>
+              <ul id="kanban-progress" class="kanban-list"></ul>
+            </div>
+            <div class="kanban-col">
+              <div class="kanban-col-head">
+                <h3>Done</h3>
+                <span class="chart-caption" id="count-done">0</span>
+              </div>
+              <ul id="kanban-done" class="kanban-list"></ul>
+            </div>
+          </div>
+        </section>
       </div>
     </section>
   </body>

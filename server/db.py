@@ -121,6 +121,33 @@ class Database:
                     created_at INTEGER NOT NULL,
                     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
                 );
+
+                CREATE TABLE IF NOT EXISTS tasks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL CHECK (status IN ('todo', 'in_progress', 'done')),
+                    priority TEXT NOT NULL CHECK (priority IN ('low', 'medium', 'high', 'critical')),
+                    issue_type TEXT NOT NULL CHECK (issue_type IN ('task', 'bug', 'feature')),
+                    due_date TEXT NOT NULL DEFAULT '',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_tasks_user_status
+                ON tasks(user_id, status);
+
+                CREATE TABLE IF NOT EXISTS task_activity (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    task_id INTEGER,
+                    action TEXT NOT NULL,
+                    details TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
                 """
             )
 
@@ -129,10 +156,12 @@ class Database:
             existing = conn.execute(
                 "SELECT id FROM users WHERE email = ?;", ("demo@example.com",)
             ).fetchone()
+            now = int(time.time())
             if existing:
+                demo_id = int(existing["id"])
+                self._seed_demo_tasks_if_empty(conn, demo_id, now)
                 return
             salt_hex, hash_hex = hash_password("Demo@1234")
-            now = int(time.time())
             cursor = conn.execute(
                 """
                 INSERT INTO users (username, email, password_salt, password_hash, created_at)
@@ -181,6 +210,41 @@ class Database:
                     demo_id, "Fiber Internet", "Rent & Bills", 999 * 100, 5, "", now,
                     demo_id, "Cloud & Learning", "Other", 499 * 100, 15, "", now,
                 ),
+            )
+            self._seed_demo_tasks_if_empty(conn, demo_id, now)
+
+    def _seed_demo_tasks_if_empty(
+        self, conn: sqlite3.Connection, demo_id: int, now: int
+    ) -> None:
+        task_count = conn.execute(
+            "SELECT COUNT(*) FROM tasks WHERE user_id = ?;", (demo_id,)
+        ).fetchone()[0]
+        act_count = conn.execute(
+            "SELECT COUNT(*) FROM task_activity WHERE user_id = ?;", (demo_id,)
+        ).fetchone()[0]
+        if task_count > 0 or act_count > 0:
+            return
+
+        due_iso = date.today().isoformat()
+        starter_tasks = [
+            ("Set up GitHub Actions CI", "Automate unittest run on every push.", "todo", "high", "feature", due_iso),
+            ("Verify CSRF protection on forms", "Audit POST/PUT/DELETE endpoints.", "in_progress", "critical", "bug", due_iso),
+            ("Launch FinTrack Pro dashboard", "6-month chart, goals, and bills live.", "done", "medium", "task", due_iso),
+        ]
+        for title, desc, status, prio, itype, due in starter_tasks:
+            cur = conn.execute(
+                """
+                INSERT INTO tasks (user_id, title, description, status, priority, issue_type, due_date, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (demo_id, title, desc, status, prio, itype, due, now, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO task_activity (user_id, task_id, action, details, created_at)
+                VALUES (?, ?, 'created', ?, ?);
+                """,
+                (demo_id, int(cur.lastrowid), f"Created {itype}: {title}", now),
             )
 
     def create_user(self, username: str, email: str, password: str) -> int | None:
@@ -855,3 +919,200 @@ class Database:
             }
             for r in rows
         ]
+
+    # ---- TaskBoard (Mini-Jira) Methods (Strictly User-Scoped) ----
+
+    def _row_to_task(self, r: sqlite3.Row) -> dict[str, object]:
+        return {
+            "id": int(r["id"]),
+            "title": str(r["title"]),
+            "description": str(r["description"]),
+            "status": str(r["status"]),
+            "priority": str(r["priority"]),
+            "issue_type": str(r["issue_type"]),
+            "due_date": str(r["due_date"]),
+            "created_at": int(r["created_at"]),
+            "updated_at": int(r["updated_at"]),
+        }
+
+    def list_tasks_overview(
+        self,
+        user_id: int,
+        priority_filter: str = "",
+        type_filter: str = "",
+        search_query: str = "",
+    ) -> dict[str, object]:
+        with self._connect() as conn:
+            all_rows = conn.execute(
+                """
+                SELECT id, title, description, status, priority, issue_type, due_date, created_at, updated_at
+                FROM tasks
+                WHERE user_id = ?
+                ORDER BY updated_at DESC, id DESC;
+                """,
+                (user_id,),
+            ).fetchall()
+            activity_rows = conn.execute(
+                """
+                SELECT id, task_id, action, details, created_at
+                FROM task_activity
+                WHERE user_id = ?
+                ORDER BY id DESC
+                LIMIT 20;
+                """,
+                (user_id,),
+            ).fetchall()
+
+        counts = {"todo": 0, "in_progress": 0, "done": 0}
+        query_lower = search_query.strip().lower()
+        filtered: list[dict[str, object]] = []
+
+        for r in all_rows:
+            status = str(r["status"])
+            if status in counts:
+                counts[status] += 1
+            if priority_filter and r["priority"] != priority_filter:
+                continue
+            if type_filter and r["issue_type"] != type_filter:
+                continue
+            if query_lower:
+                haystack = f"{r['title']} {r['description']}".lower()
+                if query_lower not in haystack:
+                    continue
+            filtered.append(self._row_to_task(r))
+
+        activity = [
+            {
+                "id": int(a["id"]),
+                "task_id": a["task_id"],
+                "action": str(a["action"]),
+                "details": str(a["details"]),
+                "created_at": int(a["created_at"]),
+            }
+            for a in activity_rows
+        ]
+        return {"counts": counts, "tasks": filtered, "activity": activity}
+
+    def create_task(
+        self,
+        user_id: int,
+        title: str,
+        description: str,
+        status: str,
+        priority: str,
+        issue_type: str,
+        due_date: str,
+    ) -> dict[str, object]:
+        now = int(time.time())
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO tasks (user_id, title, description, status, priority, issue_type, due_date, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (user_id, title, description, status, priority, issue_type, due_date, now, now),
+            )
+            task_id = int(cur.lastrowid)
+            conn.execute(
+                """
+                INSERT INTO task_activity (user_id, task_id, action, details, created_at)
+                VALUES (?, ?, 'created', ?, ?);
+                """,
+                (user_id, task_id, f"Created {issue_type}: {title}", now),
+            )
+            row = conn.execute(
+                "SELECT id, title, description, status, priority, issue_type, due_date, created_at, updated_at FROM tasks WHERE id = ?;",
+                (task_id,),
+            ).fetchone()
+        return self._row_to_task(row)
+
+    def update_task(
+        self,
+        user_id: int,
+        task_id: int,
+        title: str,
+        description: str,
+        status: str,
+        priority: str,
+        issue_type: str,
+        due_date: str,
+    ) -> dict[str, object] | None:
+        now = int(time.time())
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE tasks
+                SET title = ?, description = ?, status = ?, priority = ?, issue_type = ?, due_date = ?, updated_at = ?
+                WHERE id = ? AND user_id = ?;
+                """,
+                (title, description, status, priority, issue_type, due_date, now, task_id, user_id),
+            )
+            if cur.rowcount == 0:
+                return None
+            conn.execute(
+                """
+                INSERT INTO task_activity (user_id, task_id, action, details, created_at)
+                VALUES (?, ?, 'updated', ?, ?);
+                """,
+                (user_id, task_id, f"Updated {issue_type}: {title} ({status})", now),
+            )
+            row = conn.execute(
+                "SELECT id, title, description, status, priority, issue_type, due_date, created_at, updated_at FROM tasks WHERE id = ? AND user_id = ?;",
+                (task_id, user_id),
+            ).fetchone()
+        return self._row_to_task(row)
+
+    def update_task_status(
+        self, user_id: int, task_id: int, new_status: str
+    ) -> dict[str, object] | None:
+        now = int(time.time())
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT title, status FROM tasks WHERE id = ? AND user_id = ?;",
+                (task_id, user_id),
+            ).fetchone()
+            if not existing:
+                return None
+            conn.execute(
+                "UPDATE tasks SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?;",
+                (new_status, now, task_id, user_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO task_activity (user_id, task_id, action, details, created_at)
+                VALUES (?, ?, 'moved', ?, ?);
+                """,
+                (
+                    user_id,
+                    task_id,
+                    f"Moved '{existing['title']}' from {existing['status']} to {new_status}",
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT id, title, description, status, priority, issue_type, due_date, created_at, updated_at FROM tasks WHERE id = ? AND user_id = ?;",
+                (task_id, user_id),
+            ).fetchone()
+        return self._row_to_task(row)
+
+    def delete_task(self, user_id: int, task_id: int) -> bool:
+        now = int(time.time())
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT title FROM tasks WHERE id = ? AND user_id = ?;",
+                (task_id, user_id),
+            ).fetchone()
+            if not existing:
+                return False
+            conn.execute(
+                "DELETE FROM tasks WHERE id = ? AND user_id = ?;",
+                (task_id, user_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO task_activity (user_id, task_id, action, details, created_at)
+                VALUES (?, ?, 'deleted', ?, ?);
+                """,
+                (user_id, task_id, f"Deleted task: {existing['title']}", now),
+            )
+            return True

@@ -26,6 +26,11 @@ A 100% free, zero-dependency, security-hardened full-stack web application built
   - **Edit Transaction** (`PUT /api/finance/transactions/<id>`), Search & Filter Ledger, **Savings Goals** (`+ ₹500` quick contribute), and **Recurring Bills** (1-click bill logging).
   - **CSV Export & Bulk CSV Import** (formula-injection protected, 200-row cap) + **Printable Monthly PDF Report** (`@media print`).
 
+### Level 5 — SaaS Productivity: `TaskBoard` (Mini-Jira / Task & Bug Tracker)
+- **Workspace Switcher:** Seamless switching between `FinTrack` and `TaskBoard` inside the same authenticated session.
+- **3-Column Kanban Board:** `To Do` → `In Progress` → `Done` with quick-move actions, issue types (`task`, `bug`, `feature`), priority badges (`low`, `medium`, `high`, `critical`), due dates, and search/filter controls.
+- **Activity Audit Log:** Automatic chronological audit trail (`created`, `moved`, `updated`, `deleted`) strictly isolated per user.
+
 ---
 
 ## 🧪 Pre-Seeded Demo Account
@@ -46,17 +51,20 @@ login-form-html-css/
 │   └── style.css
 ├── js/
 │   ├── dashboard.js
-│   └── main.js
+│   ├── main.js
+│   └── taskboard.js
 ├── server/
 │   ├── __init__.py
 │   ├── app.py
 │   ├── config.py
 │   ├── db.py
 │   ├── finance.py
-│   └── security.py
+│   ├── security.py
+│   └── tasks.py
 ├── tests/
 │   ├── test_auth_api.py
-│   └── test_finance_api.py
+│   ├── test_finance_api.py
+│   └── test_tasks_api.py
 ├── .editorconfig
 ├── .env.example
 ├── .gitignore

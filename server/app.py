@@ -31,6 +31,12 @@ from .security import (
     validate_username,
     verify_password,
 )
+from .tasks import (
+    TASK_PRIORITIES,
+    TASK_STATUSES,
+    TASK_TYPES,
+    validate_task_payload,
+)
 
 MAX_JSON_BODY_BYTES = 16 * 1024
 MAX_CSV_BODY_BYTES = 72 * 1024
@@ -216,6 +222,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/finance/export.csv":
             self._handle_finance_export(parse_qs(parsed.query))
             return
+        if path == "/api/tasks":
+            self._handle_list_tasks(parse_qs(parsed.query))
+            return
         if path.startswith("/api/"):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
             return
@@ -233,6 +242,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             "/api/finance/import.csv": self._handle_import_csv,
             "/api/finance/goals": self._handle_create_goal,
             "/api/finance/bills": self._handle_create_bill,
+            "/api/tasks": self._handle_create_task,
         }
         handler = routes.get(path)
         if handler:
@@ -261,6 +271,19 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             raw_id = path[len(tx_prefix) :].strip("/")
             self._handle_update_transaction(raw_id)
             return
+        task_prefix = "/api/tasks/"
+        if path.startswith(task_prefix):
+            raw_id = path[len(task_prefix) :].strip("/")
+            self._handle_update_task(raw_id)
+            return
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
+
+    def do_PATCH(self) -> None:
+        path = urlparse(self.path).path
+        if path.startswith("/api/tasks/") and path.endswith("/status"):
+            raw_id = path[len("/api/tasks/") : -len("/status")].strip("/")
+            self._handle_patch_task_status(raw_id)
+            return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
     def do_DELETE(self) -> None:
@@ -279,6 +302,11 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         if path.startswith(bill_prefix):
             raw_id = path[len(bill_prefix) :].strip("/")
             self._handle_delete_bill(raw_id)
+            return
+        task_prefix = "/api/tasks/"
+        if path.startswith(task_prefix):
+            raw_id = path[len(task_prefix) :].strip("/")
+            self._handle_delete_task(raw_id)
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
@@ -884,6 +912,132 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                 "budget_paise": limit_paise,
             },
         )
+
+    # ---- TaskBoard (Mini-Jira) Endpoints ----
+
+    def _handle_list_tasks(self, query: dict[str, list[str]]) -> None:
+        session = self._require_session(require_csrf=False)
+        if not session:
+            return
+
+        priority = (query.get("priority") or [""])[0].strip().lower()
+        if priority and priority not in TASK_PRIORITIES:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid priority filter."})
+            return
+
+        issue_type = (query.get("type") or [""])[0].strip().lower()
+        if issue_type and issue_type not in TASK_TYPES:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid issue type filter."})
+            return
+
+        search_q = (query.get("q") or [""])[0][:80]
+        overview = self.db.list_tasks_overview(
+            int(session["user_id"]),
+            priority_filter=priority,
+            type_filter=issue_type,
+            search_query=search_q,
+        )
+        self._send_json(HTTPStatus.OK, overview)
+
+    def _handle_create_task(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        parsed, errors = validate_task_payload(body)
+        if errors or parsed is None:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Please check task fields.", "fields": errors},
+            )
+            return
+
+        created = self.db.create_task(
+            int(session["user_id"]),
+            str(parsed["title"]),
+            str(parsed["description"]),
+            str(parsed["status"]),
+            str(parsed["priority"]),
+            str(parsed["issue_type"]),
+            str(parsed["due_date"]),
+        )
+        self._send_json(
+            HTTPStatus.CREATED,
+            {"message": "Task created.", "task": created},
+        )
+
+    def _handle_update_task(self, raw_id: str) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not raw_id.isdigit():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid task ID."})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        parsed, errors = validate_task_payload(body)
+        if errors or parsed is None:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Please check task fields.", "fields": errors},
+            )
+            return
+
+        updated = self.db.update_task(
+            int(session["user_id"]),
+            int(raw_id),
+            str(parsed["title"]),
+            str(parsed["description"]),
+            str(parsed["status"]),
+            str(parsed["priority"]),
+            str(parsed["issue_type"]),
+            str(parsed["due_date"]),
+        )
+        if not updated:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Task not found."})
+            return
+        self._send_json(HTTPStatus.OK, {"message": "Task updated.", "task": updated})
+
+    def _handle_patch_task_status(self, raw_id: str) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not raw_id.isdigit():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid task ID."})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        new_status = str(body.get("status", "")).strip().lower()
+        if new_status not in TASK_STATUSES:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid status."})
+            return
+
+        updated = self.db.update_task_status(
+            int(session["user_id"]), int(raw_id), new_status
+        )
+        if not updated:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Task not found."})
+            return
+        self._send_json(HTTPStatus.OK, {"message": "Task moved.", "task": updated})
+
+    def _handle_delete_task(self, raw_id: str) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not raw_id.isdigit():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid task ID."})
+            return
+        if not self.db.delete_task(int(session["user_id"]), int(raw_id)):
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Task not found."})
+            return
+        self._send_json(HTTPStatus.OK, {"message": "Task deleted."})
 
 
 def create_server(
