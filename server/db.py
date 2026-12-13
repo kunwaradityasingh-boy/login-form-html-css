@@ -6,6 +6,7 @@ import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 from . import config
@@ -73,6 +74,30 @@ class Database:
                     created_at INTEGER NOT NULL,
                     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
                 );
+
+                CREATE TABLE IF NOT EXISTS transactions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    tx_type TEXT NOT NULL CHECK (tx_type IN ('income', 'expense')),
+                    amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+                    category TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    tx_date TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_transactions_user_date
+                ON transactions(user_id, tx_date DESC);
+
+                CREATE TABLE IF NOT EXISTS budgets (
+                    user_id INTEGER NOT NULL,
+                    month TEXT NOT NULL,
+                    limit_paise INTEGER NOT NULL CHECK (limit_paise >= 0),
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (user_id, month),
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
                 """
             )
 
@@ -84,13 +109,39 @@ class Database:
             if existing:
                 return
             salt_hex, hash_hex = hash_password("Demo@1234")
-            conn.execute(
+            now = int(time.time())
+            cursor = conn.execute(
                 """
                 INSERT INTO users (username, email, password_salt, password_hash, created_at)
                 VALUES (?, ?, ?, ?, ?);
                 """,
-                ("demo_user", "demo@example.com", salt_hex, hash_hex, int(time.time())),
+                ("demo_user", "demo@example.com", salt_hex, hash_hex, now),
             )
+            demo_id = int(cursor.lastrowid)
+            month_prefix = date.today().strftime("%Y-%m")
+            conn.execute(
+                """
+                INSERT INTO budgets (user_id, month, limit_paise, updated_at)
+                VALUES (?, ?, ?, ?);
+                """,
+                (demo_id, month_prefix, 35000 * 100, now),
+            )
+            sample_rows = [
+                ("income", 65000 * 100, "Salary", "Monthly Salary Credit", f"{month_prefix}-01"),
+                ("expense", 14500 * 100, "Rent & Bills", "Apartment Rent & WiFi", f"{month_prefix}-02"),
+                ("expense", 3250 * 100, "Food & Dining", "Weekly Groceries", f"{month_prefix}-04"),
+                ("expense", 1450 * 100, "Transport", "Metro & Fuel Top-up", f"{month_prefix}-06"),
+                ("expense", 4200 * 100, "Shopping", "Work Desk Accessories", f"{month_prefix}-09"),
+                ("income", 8500 * 100, "Freelance", "UI Consulting Payout", f"{month_prefix}-11"),
+            ]
+            for tx_type, paise, cat, desc, tx_date in sample_rows:
+                conn.execute(
+                    """
+                    INSERT INTO transactions (user_id, tx_type, amount_paise, category, description, tx_date, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (demo_id, tx_type, paise, cat, desc, tx_date, now),
+                )
 
     def create_user(self, username: str, email: str, password: str) -> int | None:
         """Create a new user or return None if username/email already exists."""
@@ -310,3 +361,163 @@ class Database:
             # Invalidate all active sessions after password reset
             conn.execute("DELETE FROM sessions WHERE user_id = ?;", (user_id,))
             return True
+
+    # ---- FinTech Expense & Budget Methods (Strictly User-Scoped) ----
+
+    def add_transaction(
+        self,
+        user_id: int,
+        tx_type: str,
+        amount_paise: int,
+        category: str,
+        description: str,
+        tx_date: str,
+    ) -> dict[str, object]:
+        now = int(time.time())
+        clean_desc = description.strip()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO transactions (user_id, tx_type, amount_paise, category, description, tx_date, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?);
+                """,
+                (user_id, tx_type, amount_paise, category, clean_desc, tx_date, now),
+            )
+            tx_id = int(cursor.lastrowid)
+        return {
+            "id": tx_id,
+            "tx_type": tx_type,
+            "amount_paise": amount_paise,
+            "category": category,
+            "description": clean_desc,
+            "tx_date": tx_date,
+        }
+
+    def delete_transaction(self, user_id: int, tx_id: int) -> bool:
+        """Delete a transaction only if it belongs to user_id (IDOR prevention)."""
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM transactions WHERE id = ? AND user_id = ?;",
+                (tx_id, user_id),
+            )
+            return cursor.rowcount > 0
+
+    def set_monthly_budget(self, user_id: int, month: str, limit_paise: int) -> None:
+        now = int(time.time())
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO budgets (user_id, month, limit_paise, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(user_id, month) DO UPDATE SET
+                    limit_paise = excluded.limit_paise,
+                    updated_at = excluded.updated_at;
+                """,
+                (user_id, month, limit_paise, now),
+            )
+
+    def get_finance_summary(
+        self,
+        user_id: int,
+        month: str,
+        tx_type_filter: str = "",
+        category_filter: str = "",
+        search_query: str = "",
+    ) -> dict[str, object]:
+        month_like = f"{month}-%"
+        with self._connect() as conn:
+            monthly_rows = conn.execute(
+                """
+                SELECT id, tx_type, amount_paise, category, description, tx_date
+                FROM transactions
+                WHERE user_id = ? AND tx_date LIKE ?
+                ORDER BY tx_date DESC, id DESC;
+                """,
+                (user_id, month_like),
+            ).fetchall()
+
+            budget_row = conn.execute(
+                "SELECT limit_paise FROM budgets WHERE user_id = ? AND month = ?;",
+                (user_id, month),
+            ).fetchone()
+
+        total_income = 0
+        total_expense = 0
+        category_totals: dict[str, int] = {}
+
+        for r in monthly_rows:
+            amt = int(r["amount_paise"])
+            if r["tx_type"] == "income":
+                total_income += amt
+            else:
+                total_expense += amt
+                cat = str(r["category"])
+                category_totals[cat] = category_totals.get(cat, 0) + amt
+
+        query_lower = search_query.strip().lower()
+        filtered_transactions = []
+        for r in monthly_rows:
+            if tx_type_filter and r["tx_type"] != tx_type_filter:
+                continue
+            if category_filter and r["category"] != category_filter:
+                continue
+            if query_lower:
+                haystack = f"{r['description']} {r['category']}".lower()
+                if query_lower not in haystack:
+                    continue
+            filtered_transactions.append(
+                {
+                    "id": int(r["id"]),
+                    "tx_type": str(r["tx_type"]),
+                    "amount_paise": int(r["amount_paise"]),
+                    "category": str(r["category"]),
+                    "description": str(r["description"]),
+                    "tx_date": str(r["tx_date"]),
+                }
+            )
+
+        budget_paise = int(budget_row["limit_paise"]) if budget_row else 0
+        breakdown = [
+            {"category": cat, "amount_paise": amt}
+            for cat, amt in sorted(
+                category_totals.items(), key=lambda item: item[1], reverse=True
+            )
+        ]
+
+        return {
+            "month": month,
+            "totals": {
+                "income_paise": total_income,
+                "expense_paise": total_expense,
+                "balance_paise": total_income - total_expense,
+                "budget_paise": budget_paise,
+            },
+            "category_breakdown": breakdown,
+            "transactions": filtered_transactions,
+        }
+
+    def list_transactions_for_export(
+        self, user_id: int, month: str
+    ) -> list[dict[str, object]]:
+        month_like = f"{month}-%"
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, tx_type, amount_paise, category, description, tx_date
+                FROM transactions
+                WHERE user_id = ? AND tx_date LIKE ?
+                ORDER BY tx_date DESC, id DESC;
+                """,
+                (user_id, month_like),
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "tx_type": str(r["tx_type"]),
+                "amount_paise": int(r["amount_paise"]),
+                "category": str(r["category"]),
+                "description": str(r["description"]),
+                "tx_date": str(r["tx_date"]),
+            }
+            for r in rows
+        ]

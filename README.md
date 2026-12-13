@@ -1,25 +1,26 @@
-# 🔐 Full-Stack Authentication App
+# 🔐 FinTrack — Secure Auth + Expense & Budget Tracker
 
-A 100% free, zero-dependency, security-hardened authentication application built with **HTML5 / CSS3 / Vanilla JS** on the frontend and a **Python + SQLite** backend.
+A 100% free, zero-dependency, security-hardened full-stack web application built with **HTML5 / CSS3 / Vanilla JS** and a **Python + SQLite** backend.
 
 ---
 
-## ✨ Implemented Features
+## ✨ Implemented Levels
 
-### Level 1 — Hardened Frontend
-- **Multi-View Auth Flow:** Login, Register, Forgot Password, Set New Password (`?reset_token=...`), and Authenticated Session views.
-- **Zero External Icon CDN:** Inline SVGs eliminate third-party icon CDN supply-chain risks.
-- **Strict CSP & Input Bounds:** Content Security Policy meta & HTTP headers, `maxlength` input limits, Caps Lock indicator, password strength meter, Show/Hide toggles, and accessible `role="alert"` validation.
+### Level 1 — Hardened Auth Frontend
+- Multi-view Auth flow (Login, Register, Forgot Password, Set New Password via `?reset_token=...`).
+- Zero external icon CDN (inline SVGs), strict Content Security Policy (CSP), `maxlength` bounds, Caps Lock warning, password strength meter, and accessible `role="alert"` inline validation.
 
 ### Level 2 — Free Real Backend Authentication (Python + SQLite)
-- **Zero Paid Services:** Uses Python standard library (`http.server`, `sqlite3`, `hashlib.scrypt`, `secrets`, `hmac`) — `$0` cost, no credit card, no external packages required.
-- **Server-Side Security:**
-  - Salted **`scrypt`** password hashing + constant-time verification (`hmac.compare_digest`).
-  - Parameterized SQLite queries (SQL injection safe) storing SHA-256 hashes of session & reset tokens.
-  - **`HttpOnly; SameSite=Lax`** session cookies + **`X-CSRF-Token`** validation on logout.
-  - Server-side 5-attempt brute-force lockout (`429 Too Many Requests`).
-  - Static file allowlist blocking access to `server/`, `data/`, `.env`, and `tests/`.
-  - Password reset invalidates all existing active sessions.
+- Salted **`scrypt`** password hashing (`hashlib.scrypt`) + constant-time verification (`hmac.compare_digest`).
+- Parameterized SQLite queries storing SHA-256 hashes of session & password-reset tokens.
+- **`HttpOnly; SameSite=Lax`** session cookies + **`X-CSRF-Token`** verification.
+- Server-side 5-attempt brute-force lockout (`429 Too Many Requests`).
+
+### Level 3 — FinTech: Smart Expense & Budget Tracker
+- **Integer Minor-Unit Precision:** All monetary values stored in integer paise (`amount_paise`) using `Decimal` parsing to prevent floating-point rounding bugs.
+- **Strict Tenant Isolation (IDOR Prevention):** Every transaction, summary, budget, and CSV export query is scoped strictly by the authenticated `user_id`.
+- **Interactive Dashboard:** Monthly Income / Expense / Net Balance KPI cards, Monthly Budget limit progress bar (with 75% warning and 100% over-budget alerts), Category Spending breakdown chart, search & filter ledger, and one-click delete.
+- **Safe CSV Export:** Formula-injection sanitized CSV export (`/api/finance/export.csv`).
 
 ---
 
@@ -27,7 +28,7 @@ A 100% free, zero-dependency, security-hardened authentication application built
 
 - **Email:** `demo@example.com`
 - **Password:** `Demo@1234`
-- Or click **Use Demo Account** on the Login screen, or register a brand-new user stored in `data/auth.db`.
+- Pre-loaded with sample monthly transactions and a budget so you can explore the dashboard immediately, or register your own private account.
 
 ---
 
@@ -40,15 +41,18 @@ login-form-html-css/
 ├── css/
 │   └── style.css
 ├── js/
+│   ├── dashboard.js
 │   └── main.js
 ├── server/
 │   ├── __init__.py
 │   ├── app.py
 │   ├── config.py
-│   └── db.py
+│   ├── db.py
+│   ├── finance.py
 │   └── security.py
 ├── tests/
-│   └── test_auth_api.py
+│   ├── test_auth_api.py
+│   └── test_finance_api.py
 ├── .editorconfig
 ├── .env.example
 ├── .gitignore
@@ -61,14 +65,14 @@ login-form-html-css/
 
 ---
 
-## 🚀 Running Locally
+## 🚀 Running Locally & Testing
 
-1. Start the backend + frontend server:
+1. Start the application server:
    ```bash
    python app.py
    ```
 2. Open `http://127.0.0.1:8000` in your browser.
-3. Run the automated API & security test suite:
+3. Run all automated security & API tests:
    ```bash
    python -m unittest discover -s tests -v
    ```

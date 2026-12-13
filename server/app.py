@@ -5,14 +5,24 @@ from __future__ import annotations
 import hmac
 import json
 import mimetypes
+from datetime import date
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from . import config
 from .db import Database
+from .finance import (
+    CATEGORIES,
+    TX_TYPES,
+    build_transactions_csv,
+    parse_amount_to_paise,
+    parse_budget_to_paise,
+    validate_month,
+    validate_tx_date,
+)
 from .security import (
     validate_email,
     validate_login_identifier,
@@ -133,6 +143,31 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             parts.append("Secure")
         return "; ".join(parts)
 
+    def _require_session(self, require_csrf: bool = False):
+        """Authenticate HttpOnly session cookie and optionally verify CSRF token."""
+        raw_token = self._get_session_cookie()
+        session = self.db.get_session(raw_token)
+        if not session:
+            expired_cookie = self._build_session_cookie("", 0)
+            self._send_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"error": "Not authenticated."},
+                cookies=[expired_cookie] if raw_token else None,
+            )
+            return None
+
+        if require_csrf:
+            provided_csrf = self.headers.get("X-CSRF-Token", "")
+            expected_csrf = str(session["csrf_token"])
+            if not hmac.compare_digest(provided_csrf, expected_csrf):
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": "Invalid CSRF token."},
+                )
+                return None
+
+        return session
+
     def _client_ip(self) -> str:
         return self.client_address[0] if self.client_address else "unknown"
 
@@ -163,12 +198,19 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self) -> None:
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
         if path == "/api/health":
             self._send_json(HTTPStatus.OK, {"status": "ok"})
             return
         if path == "/api/auth/me":
             self._handle_me()
+            return
+        if path == "/api/finance/summary":
+            self._handle_finance_summary(parse_qs(parsed.query))
+            return
+        if path == "/api/finance/export.csv":
+            self._handle_finance_export(parse_qs(parsed.query))
             return
         if path.startswith("/api/"):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
@@ -183,12 +225,29 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             "/api/auth/logout": self._handle_logout,
             "/api/auth/forgot-password": self._handle_forgot_password,
             "/api/auth/reset-password": self._handle_reset_password,
+            "/api/finance/transactions": self._handle_add_transaction,
         }
         handler = routes.get(path)
         if not handler:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
             return
         handler()
+
+    def do_PUT(self) -> None:
+        path = urlparse(self.path).path
+        if path == "/api/finance/budget":
+            self._handle_set_budget()
+            return
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
+
+    def do_DELETE(self) -> None:
+        path = urlparse(self.path).path
+        prefix = "/api/finance/transactions/"
+        if path.startswith(prefix):
+            raw_id = path[len(prefix) :].strip("/")
+            self._handle_delete_transaction(raw_id)
+            return
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
     def _handle_register(self) -> None:
         body = self._read_json_body()
@@ -435,6 +494,155 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             HTTPStatus.OK,
             {"message": "Password updated! Please sign in with your new password."},
             cookies=[clear_cookie],
+        )
+
+    # ---- FinTech Expense & Budget Endpoints ----
+
+    def _resolve_month_param(self, query: dict[str, list[str]]) -> str | None:
+        raw_month = (query.get("month") or [date.today().strftime("%Y-%m")])[0]
+        month = validate_month(raw_month)
+        if not month:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST, {"error": "Invalid month format (expected YYYY-MM)."}
+            )
+            return None
+        return month
+
+    def _handle_finance_summary(self, query: dict[str, list[str]]) -> None:
+        session = self._require_session(require_csrf=False)
+        if not session:
+            return
+        month = self._resolve_month_param(query)
+        if not month:
+            return
+
+        tx_type = (query.get("type") or [""])[0].strip()
+        if tx_type and tx_type not in TX_TYPES:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid transaction type filter."})
+            return
+
+        category = (query.get("category") or [""])[0].strip()
+        if category and category not in CATEGORIES:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid category filter."})
+            return
+
+        search_q = (query.get("q") or [""])[0][:80]
+        summary = self.db.get_finance_summary(
+            int(session["user_id"]),
+            month,
+            tx_type_filter=tx_type,
+            category_filter=category,
+            search_query=search_q,
+        )
+        self._send_json(HTTPStatus.OK, summary)
+
+    def _handle_finance_export(self, query: dict[str, list[str]]) -> None:
+        session = self._require_session(require_csrf=False)
+        if not session:
+            return
+        month = self._resolve_month_param(query)
+        if not month:
+            return
+
+        rows = self.db.list_transactions_for_export(int(session["user_id"]), month)
+        csv_bytes = build_transactions_csv(rows).encode("utf-8")
+
+        self.send_response(HTTPStatus.OK)
+        self._send_security_headers()
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header(
+            "Content-Disposition", f'attachment; filename="expenses-{month}.csv"'
+        )
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(csv_bytes)))
+        self.end_headers()
+        self.wfile.write(csv_bytes)
+
+    def _handle_add_transaction(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        tx_type = str(body.get("txType", "")).strip()
+        amount_paise = parse_amount_to_paise(body.get("amount"))
+        category = str(body.get("category", "")).strip()
+        description = str(body.get("description", "")).strip()
+        tx_date = validate_tx_date(str(body.get("txDate", "")))
+
+        errors: dict[str, str] = {}
+        if tx_type not in TX_TYPES:
+            errors["txType"] = "Choose income or expense."
+        if amount_paise is None:
+            errors["amount"] = "Enter a valid positive amount."
+        if category not in CATEGORIES:
+            errors["category"] = "Select a valid category."
+        if not description or len(description) > 120:
+            errors["description"] = "Enter a description (1-120 characters)."
+        if tx_date is None:
+            errors["txDate"] = "Select a valid date."
+
+        if errors:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Please fix the highlighted fields.", "fields": errors},
+            )
+            return
+
+        created = self.db.add_transaction(
+            int(session["user_id"]),
+            tx_type,
+            int(amount_paise),
+            category,
+            description,
+            str(tx_date),
+        )
+        self._send_json(
+            HTTPStatus.CREATED,
+            {"message": "Transaction added.", "transaction": created},
+        )
+
+    def _handle_delete_transaction(self, raw_id: str) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not raw_id.isdigit():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid transaction ID."})
+            return
+
+        deleted = self.db.delete_transaction(int(session["user_id"]), int(raw_id))
+        if not deleted:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Transaction not found."})
+            return
+        self._send_json(HTTPStatus.OK, {"message": "Transaction deleted."})
+
+    def _handle_set_budget(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        month = validate_month(str(body.get("month", "")))
+        limit_paise = parse_budget_to_paise(body.get("limit"))
+        if not month:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Valid month (YYYY-MM) required."})
+            return
+        if limit_paise is None:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Enter a valid non-negative budget."})
+            return
+
+        self.db.set_monthly_budget(int(session["user_id"]), month, limit_paise)
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "message": f"Budget updated for {month}.",
+                "month": month,
+                "budget_paise": limit_paise,
+            },
         )
 
 

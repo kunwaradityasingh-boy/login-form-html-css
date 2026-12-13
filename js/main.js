@@ -9,13 +9,14 @@
   const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
   const USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,30}$/;
 
+  const authShell = document.getElementById("auth-shell");
   const statusBanner = document.getElementById("form-status");
   const views = {
     login: document.getElementById("login-view"),
     register: document.getElementById("register-view"),
     forgot: document.getElementById("forgot-view"),
     reset: document.getElementById("reset-view"),
-    session: document.getElementById("session-view"),
+    session: document.getElementById("dashboard-view"),
   };
 
   const loginForm = document.getElementById("login-form");
@@ -268,20 +269,23 @@
     if (!views[targetView]) return;
     if (!preserveStatus) clearStatus();
 
+    const isDashboard = targetView === "session";
+    authShell.hidden = isDashboard;
+
     Object.entries(views).forEach(([name, section]) => {
       section.hidden = name !== targetView;
     });
 
     const titles = {
-      login: "Sign In | My Auth App",
-      register: "Create Account | My Auth App",
-      forgot: "Reset Password | My Auth App",
-      reset: "Set New Password | My Auth App",
-      session: "Dashboard | My Auth App",
+      login: "Sign In | FinTrack Auth",
+      register: "Create Account | FinTrack Auth",
+      forgot: "Reset Password | FinTrack Auth",
+      reset: "Set New Password | FinTrack Auth",
+      session: "FinTrack | Expense & Budget Dashboard",
     };
     document.title = titles[targetView];
 
-    if (targetView !== "session") {
+    if (!isDashboard) {
       const firstInput = views[targetView].querySelector("input");
       if (firstInput) firstInput.focus();
     }
@@ -380,7 +384,7 @@
 
   function renderSession(user, session) {
     stopSessionTimer();
-    sessionUserEl.textContent = `Signed in as ${user.username} (${user.email})`;
+    sessionUserEl.textContent = `${user.username} (${user.email})`;
 
     const refreshExpiry = () => {
       const remaining = session.expiresAt - Date.now();
@@ -388,6 +392,7 @@
         stopSessionTimer();
         csrfToken = "";
         clearSensitiveInputs();
+        window.dispatchEvent(new CustomEvent("auth:signedout"));
         showStatus(
           "Session expired for your security. Please sign in again.",
           "error"
@@ -395,13 +400,16 @@
         switchView("login", { preserveStatus: true });
         return;
       }
-      const mode = session.remember ? "Persistent Cookie" : "Tab Session Cookie";
-      sessionExpiryEl.textContent = `${mode} · Expires in ${formatRemainingTime(remaining)}`;
+      const mode = session.remember ? "Persistent" : "Tab Session";
+      sessionExpiryEl.textContent = `${mode} · ${formatRemainingTime(remaining)}`;
     };
 
     refreshExpiry();
     sessionIntervalId = window.setInterval(refreshExpiry, 1000);
     switchView("session", { preserveStatus: true });
+    window.dispatchEvent(
+      new CustomEvent("auth:authenticated", { detail: { user, session } })
+    );
   }
 
   async function handleLoginSubmit(event) {
@@ -621,6 +629,7 @@
     if (broadcast) {
       writeStorage(STORAGE_KEYS.logoutSync, String(Date.now()));
     }
+    window.dispatchEvent(new CustomEvent("auth:signedout"));
     showStatus("You have been signed out.", "success");
     switchView("login", { preserveStatus: true });
   }
@@ -727,6 +736,10 @@
 
     restoreSessionOrResetView();
   }
+
+  window.AuthApi = {
+    request: apiRequest,
+  };
 
   init();
 })();

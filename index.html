@@ -27,10 +27,11 @@
     />
     <link rel="stylesheet" href="css/style.css" />
     <script src="js/main.js" defer></script>
+    <script src="js/dashboard.js" defer></script>
   </head>
 
   <body>
-    <main class="wrapper">
+    <main class="wrapper" id="auth-shell">
       <div
         id="form-status"
         class="status-banner"
@@ -466,32 +467,211 @@
           </div>
         </form>
       </section>
-
-      <!-- Authenticated Session View -->
-      <section
-        id="session-view"
-        class="auth-view session-card"
-        aria-labelledby="session-heading"
-        hidden
-      >
-        <div class="session-badge" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="currentColor">
-            <path
-              d="M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1.06 13.54-3.18-3.18 1.41-1.41 1.77 1.77 4.24-4.24 1.41 1.41-5.65 5.65z"
-            />
-          </svg>
-        </div>
-        <h1 id="session-heading">Welcome Back</h1>
-        <p class="session-user" id="session-user"></p>
-        <p class="session-expiry" id="session-expiry"></p>
-        <p class="session-note">
-          Authenticated via server-side scrypt hashing, SQLite sessions, and
-          HttpOnly cookies.
-        </p>
-        <button type="button" id="logout-btn" class="btn">
-          <span class="btn-text">Sign Out</span>
-        </button>
-      </section>
     </main>
+
+    <!-- Protected FinTech Expense & Budget Dashboard -->
+    <section
+      id="dashboard-view"
+      class="dashboard-shell"
+      aria-labelledby="dash-title"
+      hidden
+    >
+      <header class="dash-header">
+        <div class="dash-brand">
+          <div class="dash-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path
+                d="M21 7H5a2 2 0 0 1 0-4h14v2H5v.01L21 5v2zm0 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 0 2 2h16zm-4 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"
+              />
+            </svg>
+          </div>
+          <div>
+            <h1 id="dash-title">FinTrack</h1>
+            <p class="dash-subtitle">Smart Expense &amp; Budget Tracker</p>
+          </div>
+        </div>
+
+        <div class="dash-actions">
+          <div class="dash-user-meta">
+            <span class="session-user" id="session-user"></span>
+            <span class="session-expiry" id="session-expiry"></span>
+          </div>
+          <label class="sr-only" for="dash-month">Select Month</label>
+          <input id="dash-month" class="dash-month-input" type="month" />
+          <a id="export-csv-btn" class="dash-btn-secondary" href="#">
+            Export CSV
+          </a>
+          <button type="button" id="logout-btn" class="dash-btn-logout">
+            Sign Out
+          </button>
+        </div>
+      </header>
+
+      <div
+        id="dash-status"
+        class="status-banner"
+        role="status"
+        aria-live="polite"
+        hidden
+      ></div>
+
+      <section class="kpi-grid" aria-label="Monthly Summary">
+        <article class="kpi-card kpi-income">
+          <span class="kpi-label">Total Income</span>
+          <strong class="kpi-value" id="kpi-income">₹0.00</strong>
+        </article>
+        <article class="kpi-card kpi-expense">
+          <span class="kpi-label">Total Expense</span>
+          <strong class="kpi-value" id="kpi-expense">₹0.00</strong>
+        </article>
+        <article class="kpi-card kpi-balance">
+          <span class="kpi-label">Net Balance</span>
+          <strong class="kpi-value" id="kpi-balance">₹0.00</strong>
+        </article>
+      </section>
+
+      <div class="dash-grid">
+        <div class="dash-col">
+          <section class="dash-card" aria-labelledby="budget-heading">
+            <div class="card-header">
+              <h2 id="budget-heading">Monthly Budget</h2>
+              <span class="budget-pill" id="budget-pill">No budget set</span>
+            </div>
+            <p class="budget-stats" id="budget-stats">
+              Set a monthly spending limit to track utilization.
+            </p>
+            <div class="budget-track" aria-hidden="true">
+              <div class="budget-fill" id="budget-progress-fill"></div>
+            </div>
+            <form id="budget-form" class="budget-form" novalidate>
+              <label class="sr-only" for="budget-limit-input">
+                Monthly Budget Limit (INR)
+              </label>
+              <input
+                id="budget-limit-input"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Set limit (₹)"
+                required
+              />
+              <button type="submit" class="dash-btn-primary">Save Budget</button>
+            </form>
+          </section>
+
+          <section class="dash-card" aria-labelledby="add-tx-heading">
+            <h2 id="add-tx-heading">Add Transaction</h2>
+            <form id="tx-form" class="tx-form" novalidate>
+              <div class="tx-row-2">
+                <div>
+                  <label class="dash-label" for="tx-type">Type</label>
+                  <select id="tx-type" name="txType" required>
+                    <option value="expense">Expense</option>
+                    <option value="income">Income</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="dash-label" for="tx-amount">Amount (₹)</label>
+                  <input
+                    id="tx-amount"
+                    name="amount"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="0.00"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div class="tx-row-2">
+                <div>
+                  <label class="dash-label" for="tx-category">Category</label>
+                  <select id="tx-category" name="category" required>
+                    <option value="Food & Dining">Food &amp; Dining</option>
+                    <option value="Rent & Bills">Rent &amp; Bills</option>
+                    <option value="Transport">Transport</option>
+                    <option value="Shopping">Shopping</option>
+                    <option value="Health">Health</option>
+                    <option value="Entertainment">Entertainment</option>
+                    <option value="Salary">Salary</option>
+                    <option value="Freelance">Freelance</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="dash-label" for="tx-date">Date</label>
+                  <input id="tx-date" name="txDate" type="date" required />
+                </div>
+              </div>
+
+              <div>
+                <label class="dash-label" for="tx-description">Description</label>
+                <input
+                  id="tx-description"
+                  name="description"
+                  type="text"
+                  maxlength="120"
+                  placeholder="e.g., Weekly Groceries or Salary"
+                  required
+                />
+              </div>
+
+              <button type="submit" class="dash-btn-primary full">
+                Add Transaction
+              </button>
+            </form>
+          </section>
+        </div>
+
+        <div class="dash-col">
+          <section class="dash-card" aria-labelledby="chart-heading">
+            <div class="card-header">
+              <h2 id="chart-heading">Spending by Category</h2>
+              <span class="chart-caption" id="chart-caption">Expenses</span>
+            </div>
+            <div id="category-chart" class="category-chart"></div>
+          </section>
+
+          <section class="dash-card" aria-labelledby="ledger-heading">
+            <div class="card-header">
+              <h2 id="ledger-heading">Transactions</h2>
+              <span class="tx-count" id="tx-count">0 items</span>
+            </div>
+
+            <div class="filter-bar">
+              <label class="sr-only" for="filter-search">Search</label>
+              <input
+                id="filter-search"
+                type="search"
+                maxlength="80"
+                placeholder="Search description..."
+              />
+              <label class="sr-only" for="filter-type">Filter Type</label>
+              <select id="filter-type">
+                <option value="">All Types</option>
+                <option value="expense">Expense</option>
+                <option value="income">Income</option>
+              </select>
+              <label class="sr-only" for="filter-category">Filter Category</label>
+              <select id="filter-category">
+                <option value="">All Categories</option>
+                <option value="Food & Dining">Food &amp; Dining</option>
+                <option value="Rent & Bills">Rent &amp; Bills</option>
+                <option value="Transport">Transport</option>
+                <option value="Shopping">Shopping</option>
+                <option value="Health">Health</option>
+                <option value="Entertainment">Entertainment</option>
+                <option value="Salary">Salary</option>
+                <option value="Freelance">Freelance</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+
+            <ul id="tx-list" class="tx-list" aria-live="polite"></ul>
+          </section>
+        </div>
+      </div>
+    </section>
   </body>
 </html>
