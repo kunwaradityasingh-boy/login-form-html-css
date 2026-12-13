@@ -175,8 +175,17 @@ body {
   right: 16px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 20px;
   color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.input-box .input-icon svg,
+.input-box .toggle-password svg {
+  width: 20px;
+  height: 20px;
+  display: block;
 }
 
 .input-box .input-icon {
@@ -187,16 +196,37 @@ body {
   background: transparent;
   border: none;
   cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   padding: 4px;
   border-radius: 50%;
   transition: color 0.2s ease;
 }
 
+.input-box .toggle-password .icon-eye-off {
+  display: none;
+}
+
+.input-box .toggle-password.is-visible .icon-eye {
+  display: none;
+}
+
+.input-box .toggle-password.is-visible .icon-eye-off {
+  display: block;
+}
+
 .input-box .toggle-password:hover {
   color: var(--text-primary);
+}
+
+.caps-warning {
+  margin-top: 6px;
+  padding-left: 14px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--warn-color);
+}
+
+.caps-warning[hidden] {
+  display: none;
 }
 
 .field-error {
@@ -384,13 +414,52 @@ body {
 .switch-link {
   font-size: 14px;
   text-align: center;
-  margin-top: 20px;
+  margin-top: 18px;
   color: var(--text-muted);
+}
+
+.demo-box {
+  margin-top: 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.demo-box code {
+  color: var(--text-primary);
+  font-family: inherit;
+  font-weight: 500;
+}
+
+.demo-fill-btn {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 20px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.2s ease;
+}
+
+.demo-fill-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 /* Focus Visibility */
 .btn:focus-visible,
 .link-btn:focus-visible,
+.demo-fill-btn:focus-visible,
 .toggle-password:focus-visible,
 input[type="checkbox"]:focus-visible {
   outline: 2px solid var(--text-primary);
@@ -413,15 +482,25 @@ input[type="checkbox"]:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 30px;
   color: var(--success-color);
+}
+
+.session-badge svg {
+  width: 30px;
+  height: 30px;
 }
 
 .session-user {
   font-size: 16px;
   font-weight: 600;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
   word-break: break-word;
+}
+
+.session-expiry {
+  font-size: 12.5px;
+  color: var(--success-color);
+  margin-bottom: 12px;
 }
 
 .session-note {

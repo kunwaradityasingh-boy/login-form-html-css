@@ -4,8 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self';"
+    />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
       name="description"
-      content="Responsive, accessible authentication UI with Login, Registration, and Password Reset flows."
+      content="Production-hardened, accessible authentication UI with Login, Registration, Password Reset, and Session Lifecycle."
     />
     <meta name="theme-color" content="#1a1a2e" />
     <title>Sign In | My Auth App</title>
@@ -18,10 +23,6 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
-    <link
-      href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/style.css" />
@@ -51,10 +52,17 @@
                 type="text"
                 placeholder="Username or Email"
                 autocomplete="username"
+                maxlength="254"
                 aria-describedby="login-identifier-error"
                 required
               />
-              <i class="bx bxs-user input-icon" aria-hidden="true"></i>
+              <span class="input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path
+                    d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5z"
+                  />
+                </svg>
+              </span>
             </div>
             <p class="field-error" id="login-identifier-error" role="alert"></p>
           </div>
@@ -68,7 +76,8 @@
                 type="password"
                 placeholder="Password"
                 autocomplete="current-password"
-                aria-describedby="login-password-error"
+                maxlength="128"
+                aria-describedby="login-password-error login-caps-warning"
                 required
               />
               <button
@@ -78,9 +87,21 @@
                 aria-label="Show password"
                 aria-pressed="false"
               >
-                <i class="bx bx-show" aria-hidden="true"></i>
+                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                  <line x1="2" y1="2" x2="22" y2="22" />
+                </svg>
               </button>
             </div>
+            <p class="caps-warning" id="login-caps-warning" hidden>
+              Caps Lock is on
+            </p>
             <p class="field-error" id="login-password-error" role="alert"></p>
           </div>
 
@@ -94,10 +115,17 @@
             </button>
           </div>
 
-          <button type="submit" class="btn">
+          <button type="submit" class="btn" id="login-submit-btn">
             <span class="btn-text">Login</span>
             <span class="btn-spinner" aria-hidden="true"></span>
           </button>
+
+          <div class="demo-box">
+            <span>Demo: <code>demo@example.com</code></span>
+            <button type="button" class="demo-fill-btn" id="fill-demo-btn">
+              Use Demo Account
+            </button>
+          </div>
 
           <div class="switch-link">
             <p>
@@ -132,10 +160,17 @@
                 type="text"
                 placeholder="Username"
                 autocomplete="username"
+                maxlength="30"
                 aria-describedby="register-username-error"
                 required
               />
-              <i class="bx bxs-user input-icon" aria-hidden="true"></i>
+              <span class="input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path
+                    d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5z"
+                  />
+                </svg>
+              </span>
             </div>
             <p class="field-error" id="register-username-error" role="alert"></p>
           </div>
@@ -149,10 +184,17 @@
                 type="email"
                 placeholder="Email Address"
                 autocomplete="email"
+                maxlength="254"
                 aria-describedby="register-email-error"
                 required
               />
-              <i class="bx bxs-envelope input-icon" aria-hidden="true"></i>
+              <span class="input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path
+                    d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"
+                  />
+                </svg>
+              </span>
             </div>
             <p class="field-error" id="register-email-error" role="alert"></p>
           </div>
@@ -166,7 +208,8 @@
                 type="password"
                 placeholder="Create Password"
                 autocomplete="new-password"
-                aria-describedby="register-password-error password-strength-text"
+                maxlength="128"
+                aria-describedby="register-password-error password-strength-text register-caps-warning"
                 required
               />
               <button
@@ -176,9 +219,21 @@
                 aria-label="Show password"
                 aria-pressed="false"
               >
-                <i class="bx bx-show" aria-hidden="true"></i>
+                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                  <line x1="2" y1="2" x2="22" y2="22" />
+                </svg>
               </button>
             </div>
+            <p class="caps-warning" id="register-caps-warning" hidden>
+              Caps Lock is on
+            </p>
             <div class="strength-meter" id="strength-meter" hidden>
               <div class="strength-track" aria-hidden="true">
                 <div class="strength-fill" id="strength-fill"></div>
@@ -197,6 +252,7 @@
                 type="password"
                 placeholder="Confirm Password"
                 autocomplete="new-password"
+                maxlength="128"
                 aria-describedby="register-confirm-error"
                 required
               />
@@ -207,7 +263,16 @@
                 aria-label="Show password"
                 aria-pressed="false"
               >
-                <i class="bx bx-show" aria-hidden="true"></i>
+                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                  <line x1="2" y1="2" x2="22" y2="22" />
+                </svg>
               </button>
             </div>
             <p class="field-error" id="register-confirm-error" role="alert"></p>
@@ -263,10 +328,17 @@
                 type="email"
                 placeholder="Email Address"
                 autocomplete="email"
+                maxlength="254"
                 aria-describedby="forgot-email-error"
                 required
               />
-              <i class="bx bxs-envelope input-icon" aria-hidden="true"></i>
+              <span class="input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path
+                    d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"
+                  />
+                </svg>
+              </span>
             </div>
             <p class="field-error" id="forgot-email-error" role="alert"></p>
           </div>
@@ -299,13 +371,18 @@
         hidden
       >
         <div class="session-badge" aria-hidden="true">
-          <i class="bx bxs-check-shield"></i>
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path
+              d="M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1.06 13.54-3.18-3.18 1.41-1.41 1.77 1.77 4.24-4.24 1.41 1.41-5.65 5.65z"
+            />
+          </svg>
         </div>
         <h1 id="session-heading">Welcome Back</h1>
         <p class="session-user" id="session-user"></p>
+        <p class="session-expiry" id="session-expiry"></p>
         <p class="session-note">
-          You are signed in to the frontend demo session. Connect a backend or
-          auth provider (Firebase / Supabase) for production authentication.
+          Demo authentication uses salted PBKDF2-SHA256 hashing locally. Connect
+          a backend or auth provider (Level 2) for production accounts.
         </p>
         <button type="button" id="logout-btn" class="btn">
           <span class="btn-text">Sign Out</span>
