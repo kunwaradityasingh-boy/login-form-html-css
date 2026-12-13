@@ -27,9 +27,16 @@ A 100% free, zero-dependency, security-hardened full-stack web application built
   - **CSV Export & Bulk CSV Import** (formula-injection protected, 200-row cap) + **Printable Monthly PDF Report** (`@media print`).
 
 ### Level 5 — SaaS Productivity: `TaskBoard` (Mini-Jira / Task & Bug Tracker)
-- **Workspace Switcher:** Seamless switching between `FinTrack` and `TaskBoard` inside the same authenticated session.
+- **Workspace Switcher:** Seamless switching between `FinTrack`, `TaskBoard`, and `Security` inside the same authenticated session.
 - **3-Column Kanban Board:** `To Do` → `In Progress` → `Done` with quick-move actions, issue types (`task`, `bug`, `feature`), priority badges (`low`, `medium`, `high`, `critical`), due dates, and search/filter controls.
 - **Activity Audit Log:** Automatic chronological audit trail (`created`, `moved`, `updated`, `deleted`) strictly isolated per user.
+
+### Level 6 — Cybersecurity Center, Hardened Gateway & Editorial SaaS UI
+- **Red-Team Hardened API Gateway:** Sliding-window global & per-endpoint `RateLimiter` (`429` + `Retry-After`), `Origin`/`Host` validation, strict `application/json` `Content-Type` enforcement (`415`), and `COOP`/`CORP` security headers.
+- **RFC 6238 Two-Factor Authentication (TOTP):** Authenticator app 2FA with anti-replay (`totp_last_step`), two-stage login challenge, and single-use SHA-256 hashed backup recovery codes.
+- **Active Device Sessions & Security Audit Log:** View active sessions by IP/User-Agent, revoke individual or all other devices, and inspect live security posture score.
+- **Zero-Knowledge Encrypted Vault:** Client-side `PBKDF2-SHA256` + `AES-256-GCM` note encryption via Web Crypto API before storing ciphertext in SQLite.
+- **Human-Crafted SaaS UI:** Split-screen Auth layout + Sidebar Navigation App Shell (`FinTrack` | `TaskBoard` | `Security`).
 
 ---
 
@@ -52,6 +59,7 @@ login-form-html-css/
 ├── js/
 │   ├── dashboard.js
 │   ├── main.js
+│   ├── security.js
 │   └── taskboard.js
 ├── server/
 │   ├── __init__.py
@@ -64,6 +72,7 @@ login-form-html-css/
 ├── tests/
 │   ├── test_auth_api.py
 │   ├── test_finance_api.py
+│   ├── test_security_pentest.py
 │   └── test_tasks_api.py
 ├── .editorconfig
 ├── .env.example

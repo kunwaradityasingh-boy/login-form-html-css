@@ -212,7 +212,7 @@
         y1: chartBottom,
         x2: width - 8,
         y2: chartBottom,
-        stroke: "rgba(255,255,255,0.22)",
+        stroke: "#e4e7ec",
         "stroke-width": 1,
       })
     );
@@ -237,7 +237,7 @@
         width: barW,
         height: incH,
         rx: 4,
-        fill: "#4ade80",
+        fill: "#059669",
       });
       const incTitle = createSvgEl("title");
       incTitle.textContent = `${item.month} Income: ${formatPaise(item.income_paise)}`;
@@ -249,7 +249,7 @@
         width: barW,
         height: expH,
         rx: 4,
-        fill: "#ff7b7b",
+        fill: "#e11d48",
       });
       const expTitle = createSvgEl("title");
       expTitle.textContent = `${item.month} Expense: ${formatPaise(item.expense_paise)}`;
@@ -259,7 +259,7 @@
         x: centerX,
         y: height - 8,
         "text-anchor": "middle",
-        fill: "rgba(255,255,255,0.78)",
+        fill: "#475467",
         "font-size": 11,
       });
       label.textContent = item.month.slice(2);

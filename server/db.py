@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from . import config
-from .security import generate_token, hash_password, hash_token
+from .security import generate_token, hash_password, hash_token, verify_totp_code
 
 
 class Database:
@@ -148,8 +148,66 @@ class Database:
                     created_at INTEGER NOT NULL,
                     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
                 );
+
+                CREATE TABLE IF NOT EXISTS mfa_challenges (
+                    token_hash TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    remember_me INTEGER NOT NULL DEFAULT 0,
+                    expires_at INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS recovery_codes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    code_hash TEXT NOT NULL,
+                    used INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS security_audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    event_type TEXT NOT NULL,
+                    ip_address TEXT NOT NULL DEFAULT '',
+                    details TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS vault_notes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    ciphertext_b64 TEXT NOT NULL,
+                    iv_b64 TEXT NOT NULL,
+                    salt_b64 TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
                 """
             )
+            self._ensure_column(conn, "users", "totp_secret", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "users", "totp_pending_secret", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "users", "totp_enabled", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "users", "totp_last_step", "INTEGER NOT NULL DEFAULT -1")
+
+            self._ensure_column(conn, "sessions", "session_id", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "sessions", "ip_address", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "sessions", "user_agent", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "sessions", "last_seen_at", "INTEGER NOT NULL DEFAULT 0")
+
+    def _ensure_column(
+        self, conn: sqlite3.Connection, table: str, column: str, definition: str
+    ) -> None:
+        cols = {
+            row["name"]
+            for row in conn.execute(f"PRAGMA table_info({table});").fetchall()
+        }
+        if column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition};")
 
     def _seed_demo_user(self) -> None:
         with self._connect() as conn:
@@ -269,16 +327,24 @@ class Database:
         with self._connect() as conn:
             return conn.execute(
                 """
-                SELECT id, username, email, password_salt, password_hash
+                SELECT id, username, email, password_salt, password_hash,
+                       totp_enabled, totp_secret, totp_last_step
                 FROM users
                 WHERE email = ? OR username = ?;
                 """,
                 (normalized, normalized),
             ).fetchone()
 
-    def create_session(self, user_id: int, remember_me: bool) -> dict[str, object]:
+    def create_session(
+        self,
+        user_id: int,
+        remember_me: bool,
+        ip_address: str = "",
+        user_agent: str = "",
+    ) -> dict[str, object]:
         raw_token = generate_token(32)
         csrf_token = generate_token(24)
+        session_id = generate_token(12)
         now = int(time.time())
         ttl = (
             config.REMEMBER_SESSION_TTL_SECONDS
@@ -294,8 +360,11 @@ class Database:
             )
             conn.execute(
                 """
-                INSERT INTO sessions (token_hash, user_id, csrf_token, remember_me, expires_at, created_at)
-                VALUES (?, ?, ?, ?, ?, ?);
+                INSERT INTO sessions (
+                    token_hash, user_id, csrf_token, remember_me, expires_at,
+                    created_at, session_id, ip_address, user_agent, last_seen_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 (
                     hash_token(raw_token),
@@ -304,10 +373,15 @@ class Database:
                     1 if remember_me else 0,
                     expires_at,
                     now,
+                    session_id,
+                    ip_address,
+                    user_agent,
+                    now,
                 ),
             )
         return {
             "session_token": raw_token,
+            "session_id": session_id,
             "csrf_token": csrf_token,
             "expires_at": expires_at,
             "remember_me": remember_me,
@@ -322,8 +396,9 @@ class Database:
         with self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT s.token_hash, s.user_id, s.csrf_token, s.remember_me, s.expires_at,
-                       u.username, u.email
+                SELECT s.token_hash, s.session_id, s.user_id, s.csrf_token, s.remember_me,
+                       s.expires_at, s.ip_address, s.user_agent, s.last_seen_at,
+                       u.username, u.email, u.totp_enabled
                 FROM sessions s
                 JOIN users u ON u.id = s.user_id
                 WHERE s.token_hash = ?;
@@ -335,6 +410,11 @@ class Database:
             if int(row["expires_at"]) <= now:
                 conn.execute("DELETE FROM sessions WHERE token_hash = ?;", (token_digest,))
                 return None
+            if now - int(row["last_seen_at"] or 0) >= 60:
+                conn.execute(
+                    "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?;",
+                    (now, token_digest),
+                )
             return row
 
     def delete_session(self, raw_token: str) -> None:
@@ -1116,3 +1196,328 @@ class Database:
                 (user_id, task_id, f"Deleted task: {existing['title']}", now),
             )
             return True
+
+    # ---- Cybersecurity Center, 2FA (TOTP), Audit Log & Encrypted Vault ----
+
+    def log_security_event(
+        self, user_id: int, event_type: str, ip_address: str, details: str
+    ) -> None:
+        now = int(time.time())
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO security_audit_logs (user_id, event_type, ip_address, details, created_at)
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                (user_id, event_type, ip_address[:64], details[:200], now),
+            )
+
+    def create_mfa_challenge(self, user_id: int, remember_me: bool) -> str:
+        raw_token = generate_token(32)
+        now = int(time.time())
+        expires_at = now + 300  # 5-minute MFA challenge window
+        with self._connect() as conn:
+            conn.execute("DELETE FROM mfa_challenges WHERE expires_at <= ?;", (now,))
+            conn.execute(
+                """
+                INSERT INTO mfa_challenges (token_hash, user_id, remember_me, expires_at, created_at)
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                (hash_token(raw_token), user_id, 1 if remember_me else 0, expires_at, now),
+            )
+        return raw_token
+
+    def peek_mfa_challenge(self, raw_token: str) -> sqlite3.Row | None:
+        if not raw_token:
+            return None
+        now = int(time.time())
+        token_digest = hash_token(raw_token)
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT m.token_hash, m.user_id, m.remember_me, m.expires_at,
+                       u.username, u.email, u.totp_enabled
+                FROM mfa_challenges m
+                JOIN users u ON u.id = m.user_id
+                WHERE m.token_hash = ?;
+                """,
+                (token_digest,),
+            ).fetchone()
+            if not row or int(row["expires_at"]) <= now:
+                conn.execute("DELETE FROM mfa_challenges WHERE token_hash = ?;", (token_digest,))
+                return None
+            return row
+
+    def delete_mfa_challenge(self, raw_token: str) -> None:
+        if not raw_token:
+            return
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM mfa_challenges WHERE token_hash = ?;",
+                (hash_token(raw_token),),
+            )
+
+    def set_pending_totp_secret(self, user_id: int, secret_b32: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE users SET totp_pending_secret = ? WHERE id = ?;",
+                (secret_b32, user_id),
+            )
+
+    def get_user_totp_state(self, user_id: int) -> sqlite3.Row | None:
+        with self._connect() as conn:
+            return conn.execute(
+                """
+                SELECT id, username, email, password_salt, password_hash,
+                       totp_secret, totp_pending_secret, totp_enabled, totp_last_step
+                FROM users
+                WHERE id = ?;
+                """,
+                (user_id,),
+            ).fetchone()
+
+    def enable_totp(
+        self,
+        user_id: int,
+        secret_b32: str,
+        matched_step: int,
+        recovery_codes: list[str],
+    ) -> None:
+        now = int(time.time())
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE users
+                SET totp_secret = ?, totp_pending_secret = '', totp_enabled = 1, totp_last_step = ?
+                WHERE id = ?;
+                """,
+                (secret_b32, matched_step, user_id),
+            )
+            conn.execute("DELETE FROM recovery_codes WHERE user_id = ?;", (user_id,))
+            conn.executemany(
+                """
+                INSERT INTO recovery_codes (user_id, code_hash, used, created_at)
+                VALUES (?, ?, 0, ?);
+                """,
+                [(user_id, hash_token(code.upper()), now) for code in recovery_codes],
+            )
+
+    def disable_totp(self, user_id: int) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE users
+                SET totp_secret = '', totp_pending_secret = '', totp_enabled = 0, totp_last_step = -1
+                WHERE id = ?;
+                """,
+                (user_id,),
+            )
+            conn.execute("DELETE FROM recovery_codes WHERE user_id = ?;", (user_id,))
+
+    def verify_second_factor(self, user_id: int, code_or_recovery: str) -> str | None:
+        """Verify 6-digit TOTP (anti-replay) or single-use recovery code.
+
+        Returns 'totp' or 'recovery' on success, else None.
+        """
+        cleaned = code_or_recovery.strip()
+        if not cleaned:
+            return None
+
+        with self._connect() as conn:
+            user = conn.execute(
+                "SELECT totp_secret, totp_enabled, totp_last_step FROM users WHERE id = ?;",
+                (user_id,),
+            ).fetchone()
+            if not user or int(user["totp_enabled"]) != 1:
+                return None
+
+            matched_step = verify_totp_code(
+                str(user["totp_secret"]),
+                cleaned,
+                last_used_step=int(user["totp_last_step"]),
+            )
+            if matched_step is not None:
+                conn.execute(
+                    "UPDATE users SET totp_last_step = ? WHERE id = ?;",
+                    (matched_step, user_id),
+                )
+                return "totp"
+
+            # Check single-use backup recovery code
+            normalized_code = cleaned.upper()
+            code_digest = hash_token(normalized_code)
+            row = conn.execute(
+                """
+                SELECT id FROM recovery_codes
+                WHERE user_id = ? AND code_hash = ? AND used = 0;
+                """,
+                (user_id, code_digest),
+            ).fetchone()
+            if row:
+                conn.execute(
+                    "UPDATE recovery_codes SET used = 1 WHERE id = ?;",
+                    (int(row["id"]),),
+                )
+                return "recovery"
+        return None
+
+    def revoke_session_by_id(self, user_id: int, session_id: str) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM sessions WHERE user_id = ? AND session_id = ?;",
+                (user_id, session_id),
+            )
+            return cursor.rowcount > 0
+
+    def revoke_other_sessions(self, user_id: int, current_token_hash: str) -> int:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM sessions WHERE user_id = ? AND token_hash != ?;",
+                (user_id, current_token_hash),
+            )
+            return int(cursor.rowcount)
+
+    def list_vault_notes(self, user_id: int) -> list[dict[str, object]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, title, ciphertext_b64, iv_b64, salt_b64, created_at
+                FROM vault_notes
+                WHERE user_id = ?
+                ORDER BY id DESC;
+                """,
+                (user_id,),
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "title": str(r["title"]),
+                "ciphertext_b64": str(r["ciphertext_b64"]),
+                "iv_b64": str(r["iv_b64"]),
+                "salt_b64": str(r["salt_b64"]),
+                "created_at": int(r["created_at"]),
+            }
+            for r in rows
+        ]
+
+    def create_vault_note(
+        self,
+        user_id: int,
+        title: str,
+        ciphertext_b64: str,
+        iv_b64: str,
+        salt_b64: str,
+    ) -> dict[str, object]:
+        now = int(time.time())
+        clean_title = title.strip()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO vault_notes (user_id, title, ciphertext_b64, iv_b64, salt_b64, created_at)
+                VALUES (?, ?, ?, ?, ?, ?);
+                """,
+                (user_id, clean_title, ciphertext_b64, iv_b64, salt_b64, now),
+            )
+            note_id = int(cur.lastrowid)
+        return {
+            "id": note_id,
+            "title": clean_title,
+            "ciphertext_b64": ciphertext_b64,
+            "iv_b64": iv_b64,
+            "salt_b64": salt_b64,
+            "created_at": now,
+        }
+
+    def delete_vault_note(self, user_id: int, note_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM vault_notes WHERE id = ? AND user_id = ?;",
+                (note_id, user_id),
+            )
+            return cur.rowcount > 0
+
+    def get_security_overview(
+        self, user_id: int, current_token_hash: str
+    ) -> dict[str, object]:
+        now = int(time.time())
+        with self._connect() as conn:
+            user = conn.execute(
+                "SELECT totp_enabled FROM users WHERE id = ?;", (user_id,)
+            ).fetchone()
+            totp_enabled = bool(user and int(user["totp_enabled"]) == 1)
+
+            codes_left = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM recovery_codes WHERE user_id = ? AND used = 0;",
+                    (user_id,),
+                ).fetchone()[0]
+            )
+
+            session_rows = conn.execute(
+                """
+                SELECT token_hash, session_id, ip_address, user_agent, created_at, expires_at, last_seen_at
+                FROM sessions
+                WHERE user_id = ? AND expires_at > ?
+                ORDER BY created_at DESC;
+                """,
+                (user_id, now),
+            ).fetchall()
+
+            audit_rows = conn.execute(
+                """
+                SELECT id, event_type, ip_address, details, created_at
+                FROM security_audit_logs
+                WHERE user_id = ?
+                ORDER BY id DESC
+                LIMIT 25;
+                """,
+                (user_id,),
+            ).fetchall()
+
+            vault_count = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM vault_notes WHERE user_id = ?;", (user_id,)
+                ).fetchone()[0]
+            )
+
+        sessions = [
+            {
+                "session_id": str(s["session_id"]),
+                "ip_address": str(s["ip_address"] or "unknown"),
+                "user_agent": str(s["user_agent"] or "Unknown Client"),
+                "created_at": int(s["created_at"]),
+                "expires_at": int(s["expires_at"]),
+                "last_seen_at": int(s["last_seen_at"] or s["created_at"]),
+                "is_current": str(s["token_hash"]) == current_token_hash,
+            }
+            for s in session_rows
+        ]
+
+        audit_logs = [
+            {
+                "id": int(a["id"]),
+                "event_type": str(a["event_type"]),
+                "ip_address": str(a["ip_address"]),
+                "details": str(a["details"]),
+                "created_at": int(a["created_at"]),
+            }
+            for a in audit_rows
+        ]
+
+        # Dynamic security posture score (out of 100)
+        score = 45  # Base: scrypt + HttpOnly + CSRF + rate limiter + CSP
+        if totp_enabled:
+            score += 35
+        if codes_left > 0:
+            score += 10
+        if vault_count > 0:
+            score += 10
+
+        return {
+            "totp_enabled": totp_enabled,
+            "recovery_codes_remaining": codes_left,
+            "security_score": min(100, score),
+            "sessions": sessions,
+            "audit_logs": audit_logs,
+            "vault_notes": self.list_vault_notes(user_id),
+        }

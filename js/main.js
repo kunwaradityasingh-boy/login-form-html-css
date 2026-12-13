@@ -13,6 +13,7 @@
   const statusBanner = document.getElementById("form-status");
   const views = {
     login: document.getElementById("login-view"),
+    mfa: document.getElementById("mfa-view"),
     register: document.getElementById("register-view"),
     forgot: document.getElementById("forgot-view"),
     reset: document.getElementById("reset-view"),
@@ -20,9 +21,12 @@
   };
 
   const loginForm = document.getElementById("login-form");
+  const mfaForm = document.getElementById("mfa-form");
   const registerForm = document.getElementById("register-form");
   const forgotForm = document.getElementById("forgot-form");
   const resetForm = document.getElementById("reset-form");
+
+  const mfaCodeInput = document.getElementById("mfa-code");
 
   const loginIdentifier = document.getElementById("login-identifier");
   const loginPassword = document.getElementById("login-password");
@@ -54,6 +58,7 @@
 
   let csrfToken = "";
   let pendingResetToken = "";
+  let pendingMfaToken = "";
   let lockoutIntervalId = null;
   let lockoutUntilMs = 0;
   let sessionIntervalId = null;
@@ -277,11 +282,12 @@
     });
 
     const titles = {
-      login: "Sign In | FinTrack Auth",
-      register: "Create Account | FinTrack Auth",
-      forgot: "Reset Password | FinTrack Auth",
-      reset: "Set New Password | FinTrack Auth",
-      session: "FinTrack | Expense & Budget Dashboard",
+      login: "Sign In | Workspace OS",
+      mfa: "Two-Factor Verification | Workspace OS",
+      register: "Create Account | Workspace OS",
+      forgot: "Reset Password | Workspace OS",
+      reset: "Set New Password | Workspace OS",
+      session: "FinTrack | Workspace OS",
     };
     document.title = titles[targetView];
 
@@ -459,6 +465,19 @@
       }
 
       stopLockoutTimer();
+
+      if (data.mfaRequired && data.challengeToken) {
+        pendingMfaToken = data.challengeToken;
+        clearSensitiveInputs();
+        mfaCodeInput.value = "";
+        showStatus(
+          data.message || "Enter your 6-digit authenticator code.",
+          "success"
+        );
+        switchView("mfa", { preserveStatus: true });
+        return;
+      }
+
       csrfToken = data.csrfToken || "";
 
       if (rememberCheckbox.checked) {
@@ -478,6 +497,61 @@
       if (lockoutUntilMs > Date.now()) {
         loginSubmitBtn.disabled = true;
       }
+    }
+  }
+
+  async function handleMfaSubmit(event) {
+    event.preventDefault();
+    if (isSubmitting) return;
+    clearStatus();
+
+    const code = mfaCodeInput.value.trim();
+    if (!code) {
+      setFieldError(mfaCodeInput, "Enter your 6-digit or recovery code.");
+      return;
+    }
+    setFieldError(mfaCodeInput, "");
+
+    isSubmitting = true;
+    setLoading(mfaForm, true);
+
+    try {
+      const { ok, data } = await apiRequest("/api/auth/verify-2fa", {
+        method: "POST",
+        body: { challengeToken: pendingMfaToken, code },
+      });
+
+      if (!ok) {
+        showStatus(data.error || "Invalid verification code.", "error");
+        mfaCodeInput.value = "";
+        mfaCodeInput.focus();
+        if (
+          data.error &&
+          (data.error.includes("expired") || data.error.includes("login again"))
+        ) {
+          pendingMfaToken = "";
+          switchView("login", { preserveStatus: true });
+        }
+        return;
+      }
+
+      pendingMfaToken = "";
+      mfaCodeInput.value = "";
+      csrfToken = data.csrfToken || "";
+
+      if (rememberCheckbox.checked) {
+        writeStorage(STORAGE_KEYS.rememberedIdentifier, loginIdentifier.value.trim());
+      } else {
+        removeStorage(STORAGE_KEYS.rememberedIdentifier);
+      }
+
+      showStatus(data.message || "Login successful!", "success");
+      renderSession(data.user, data.session);
+    } catch (err) {
+      showStatus(err.message || "Unable to verify 2FA code.", "error");
+    } finally {
+      setLoading(mfaForm, false);
+      isSubmitting = false;
     }
   }
 
@@ -678,10 +752,14 @@
     document.querySelectorAll("[data-switch-view]").forEach((btn) => {
       btn.addEventListener("click", () => {
         clearFormErrors(loginForm);
+        clearFormErrors(mfaForm);
         clearFormErrors(registerForm);
         clearFormErrors(forgotForm);
         clearFormErrors(resetForm);
         clearSensitiveInputs();
+        if (btn.dataset.switchView === "login") {
+          pendingMfaToken = "";
+        }
         switchView(btn.dataset.switchView);
       });
     });
@@ -726,6 +804,7 @@
     });
 
     loginForm.addEventListener("submit", handleLoginSubmit);
+    mfaForm.addEventListener("submit", handleMfaSubmit);
     registerForm.addEventListener("submit", handleRegisterSubmit);
     forgotForm.addEventListener("submit", handleForgotSubmit);
     resetForm.addEventListener("submit", handleResetSubmit);

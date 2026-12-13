@@ -7,6 +7,7 @@
 
   const workspaceFinance = document.getElementById("workspace-finance");
   const workspaceTasks = document.getElementById("workspace-tasks");
+  const workspaceSecurity = document.getElementById("workspace-security");
   const workspaceTabs = document.querySelectorAll(".ws-tab");
   const financeOnlyControls = document.querySelectorAll("[data-finance-only]");
 
@@ -76,12 +77,16 @@
 
   function switchWorkspace(name) {
     activeWorkspace = name;
+    const isFinance = name === "finance";
     const isTasks = name === "tasks";
+    const isSecurity = name === "security";
 
-    workspaceFinance.hidden = isTasks;
+    workspaceFinance.hidden = !isFinance;
     workspaceTasks.hidden = !isTasks;
+    workspaceSecurity.hidden = !isSecurity;
+
     financeOnlyControls.forEach((el) => {
-      el.hidden = isTasks;
+      el.hidden = !isFinance;
     });
 
     workspaceTabs.forEach((tab) => {
@@ -90,17 +95,26 @@
       tab.setAttribute("aria-pressed", String(selected));
     });
 
+    clearStatus();
+
     if (isTasks) {
       dashTitle.textContent = "TaskBoard";
-      dashSubtitle.textContent = "Mini-Jira Issue & Productivity Tracker";
-      document.title = "TaskBoard | Mini-Jira Workspace";
-      clearStatus();
+      dashSubtitle.textContent = "Issues, Kanban workflow, and audit trail";
+      document.title = "TaskBoard | Workspace OS";
       loadTasks();
+    } else if (isSecurity) {
+      dashTitle.textContent = "Security Center";
+      dashSubtitle.textContent = "2FA authentication, device sessions, and zero-knowledge vault";
+      document.title = "Security Center | Workspace OS";
     } else {
       dashTitle.textContent = "FinTrack";
-      dashSubtitle.textContent = "Smart Expense & Budget Tracker";
-      document.title = "FinTrack | Expense & Budget Dashboard";
+      dashSubtitle.textContent = "Expenses, budgets, and monthly cashflow";
+      document.title = "FinTrack | Workspace OS";
     }
+
+    window.dispatchEvent(
+      new CustomEvent("workspace:changed", { detail: { workspace: name } })
+    );
   }
 
   function exitEditMode() {

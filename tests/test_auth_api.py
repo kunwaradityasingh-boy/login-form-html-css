@@ -74,9 +74,10 @@ class AuthApiTests(unittest.TestCase):
         opener = self._new_opener()
         status, headers, body = self._request(opener, "GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn("Sign In | My Auth App", body["raw"])
+        self.assertIn("Sign In | Workspace OS", body["raw"])
         self.assertEqual(headers.get("X-Frame-Options"), "DENY")
         self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(headers.get("Cross-Origin-Opener-Policy"), "same-origin")
         self.assertIn("frame-ancestors 'none'", headers.get("Content-Security-Policy", ""))
 
         for blocked_path in ("/server/config.py", "/.env", "/app.py", "/data/auth.db"):

@@ -10,652 +10,864 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta
       name="description"
-      content="Production-hardened, accessible authentication UI with Login, Registration, Password Reset, and Session Lifecycle."
+      content="FinTrack & Workspace OS — Expense Tracker, Kanban TaskBoard, and Zero-Knowledge Security Center."
     />
-    <meta name="theme-color" content="#1a1a2e" />
-    <title>Sign In | My Auth App</title>
+    <meta name="theme-color" content="#f4f5f7" />
+    <title>Sign In | Workspace OS</title>
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ffffff'%3E%3Cpath d='M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 5a3 3 0 0 1 6 0v3H9V7z'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23111827'%3E%3Crect x='3' y='3' width='18' height='18' rx='4'/%3E%3Cpath d='M8 12h8M12 8v8' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/style.css" />
     <script src="js/main.js" defer></script>
     <script src="js/dashboard.js" defer></script>
     <script src="js/taskboard.js" defer></script>
+    <script src="js/security.js" defer></script>
   </head>
 
   <body>
-    <main class="wrapper" id="auth-shell">
-      <div
-        id="form-status"
-        class="status-banner"
-        role="status"
-        aria-live="polite"
-        hidden
-      ></div>
+    <!-- Split-Screen SaaS Auth Shell -->
+    <main class="auth-layout" id="auth-shell">
+      <aside class="auth-aside" aria-label="Platform Overview">
+        <div class="aside-brand">
+          <span class="brand-mark" aria-hidden="true">W</span>
+          <span class="brand-name">Workspace OS</span>
+        </div>
 
-      <!-- Login View -->
-      <section id="login-view" class="auth-view" aria-labelledby="login-heading">
-        <h1 id="login-heading">Login</h1>
-        <form id="login-form" novalidate>
-          <div class="field-group">
-            <label class="sr-only" for="login-identifier">Username or Email</label>
-            <div class="input-box">
-              <input
-                id="login-identifier"
-                name="identifier"
-                type="text"
-                placeholder="Username or Email"
-                autocomplete="username"
-                maxlength="254"
-                aria-describedby="login-identifier-error"
-                required
-              />
-              <span class="input-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="currentColor">
-                  <path
-                    d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5z"
-                  />
-                </svg>
-              </span>
-            </div>
-            <p class="field-error" id="login-identifier-error" role="alert"></p>
+        <div class="aside-copy">
+          <h2>Private tools for personal finance, tasks, and security.</h2>
+          <p>
+            Built with local-first SQLite storage, salted scrypt authentication,
+            RFC 6238 two-factor security, and client-side AES-GCM encryption.
+          </p>
+          <ul class="aside-list">
+            <li>HttpOnly session cookies &amp; strict CSRF validation</li>
+            <li>Server-side sliding-window rate limiting &amp; lockout</li>
+            <li>FinTrack Ledger, Kanban TaskBoard &amp; Security Vault</li>
+          </ul>
+        </div>
+
+        <p class="aside-footer">Local-first architecture · Zero third-party trackers</p>
+      </aside>
+
+      <section class="auth-panel" aria-live="polite">
+        <div
+          id="form-status"
+          class="status-banner"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
+
+        <!-- Login View -->
+        <section id="login-view" class="auth-view" aria-labelledby="login-heading">
+          <div class="auth-head">
+            <h1 id="login-heading">Sign in</h1>
+            <p class="auth-sub">Enter your credentials to access your workspace.</p>
           </div>
 
-          <div class="field-group">
-            <label class="sr-only" for="login-password">Password</label>
-            <div class="input-box">
-              <input
-                id="login-password"
-                name="password"
-                type="password"
-                placeholder="Password"
-                autocomplete="current-password"
-                maxlength="128"
-                aria-describedby="login-password-error login-caps-warning"
-                required
-              />
-              <button
-                type="button"
-                class="toggle-password"
-                data-target="login-password"
-                aria-label="Show password"
-                aria-pressed="false"
-              >
-                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
-                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
-                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                  <line x1="2" y1="2" x2="22" y2="22" />
-                </svg>
-              </button>
-            </div>
-            <p class="caps-warning" id="login-caps-warning" hidden>
-              Caps Lock is on
-            </p>
-            <p class="field-error" id="login-password-error" role="alert"></p>
-          </div>
-
-          <div class="remember-forgot">
-            <label for="remember-me">
-              <input id="remember-me" name="remember" type="checkbox" />
-              Remember me
-            </label>
-            <button type="button" class="link-btn" data-switch-view="forgot">
-              Forgot password?
-            </button>
-          </div>
-
-          <button type="submit" class="btn" id="login-submit-btn">
-            <span class="btn-text">Login</span>
-            <span class="btn-spinner" aria-hidden="true"></span>
-          </button>
-
-          <div class="demo-box">
-            <span>Demo: <code>demo@example.com</code></span>
-            <button type="button" class="demo-fill-btn" id="fill-demo-btn">
-              Use Demo Account
-            </button>
-          </div>
-
-          <div class="switch-link">
-            <p>
-              Don't have an account?
-              <button
-                type="button"
-                class="link-btn strong"
-                data-switch-view="register"
-              >
-                Register now
-              </button>
-            </p>
-          </div>
-        </form>
-      </section>
-
-      <!-- Register View -->
-      <section
-        id="register-view"
-        class="auth-view"
-        aria-labelledby="register-heading"
-        hidden
-      >
-        <h1 id="register-heading">Create Account</h1>
-        <form id="register-form" novalidate>
-          <div class="field-group">
-            <label class="sr-only" for="register-username">Username</label>
-            <div class="input-box">
-              <input
-                id="register-username"
-                name="username"
-                type="text"
-                placeholder="Username"
-                autocomplete="username"
-                maxlength="30"
-                aria-describedby="register-username-error"
-                required
-              />
-              <span class="input-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="currentColor">
-                  <path
-                    d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5z"
-                  />
-                </svg>
-              </span>
-            </div>
-            <p class="field-error" id="register-username-error" role="alert"></p>
-          </div>
-
-          <div class="field-group">
-            <label class="sr-only" for="register-email">Email Address</label>
-            <div class="input-box">
-              <input
-                id="register-email"
-                name="email"
-                type="email"
-                placeholder="Email Address"
-                autocomplete="email"
-                maxlength="254"
-                aria-describedby="register-email-error"
-                required
-              />
-              <span class="input-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="currentColor">
-                  <path
-                    d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"
-                  />
-                </svg>
-              </span>
-            </div>
-            <p class="field-error" id="register-email-error" role="alert"></p>
-          </div>
-
-          <div class="field-group">
-            <label class="sr-only" for="register-password">Password</label>
-            <div class="input-box">
-              <input
-                id="register-password"
-                name="password"
-                type="password"
-                placeholder="Create Password"
-                autocomplete="new-password"
-                maxlength="128"
-                aria-describedby="register-password-error password-strength-text register-caps-warning"
-                required
-              />
-              <button
-                type="button"
-                class="toggle-password"
-                data-target="register-password"
-                aria-label="Show password"
-                aria-pressed="false"
-              >
-                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
-                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
-                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                  <line x1="2" y1="2" x2="22" y2="22" />
-                </svg>
-              </button>
-            </div>
-            <p class="caps-warning" id="register-caps-warning" hidden>
-              Caps Lock is on
-            </p>
-            <div class="strength-meter" id="strength-meter" hidden>
-              <div class="strength-track" aria-hidden="true">
-                <div class="strength-fill" id="strength-fill"></div>
+          <form id="login-form" novalidate>
+            <div class="field-group">
+              <label class="field-label" for="login-identifier">Username or Email</label>
+              <div class="input-box">
+                <input
+                  id="login-identifier"
+                  name="identifier"
+                  type="text"
+                  placeholder="you@example.com"
+                  autocomplete="username"
+                  maxlength="254"
+                  aria-describedby="login-identifier-error"
+                  required
+                />
               </div>
-              <span class="strength-label" id="password-strength-text"></span>
+              <p class="field-error" id="login-identifier-error" role="alert"></p>
             </div>
-            <p class="field-error" id="register-password-error" role="alert"></p>
-          </div>
 
-          <div class="field-group">
-            <label class="sr-only" for="register-confirm">Confirm Password</label>
-            <div class="input-box">
-              <input
-                id="register-confirm"
-                name="confirmPassword"
-                type="password"
-                placeholder="Confirm Password"
-                autocomplete="new-password"
-                maxlength="128"
-                aria-describedby="register-confirm-error"
-                required
-              />
-              <button
-                type="button"
-                class="toggle-password"
-                data-target="register-confirm"
-                aria-label="Show password"
-                aria-pressed="false"
-              >
-                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
-                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
-                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                  <line x1="2" y1="2" x2="22" y2="22" />
-                </svg>
+            <div class="field-group">
+              <div class="label-row">
+                <label class="field-label" for="login-password">Password</label>
+                <button type="button" class="link-btn" data-switch-view="forgot">
+                  Forgot password?
+                </button>
+              </div>
+              <div class="input-box">
+                <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  placeholder="Enter your password"
+                  autocomplete="current-password"
+                  maxlength="128"
+                  aria-describedby="login-password-error login-caps-warning"
+                  required
+                />
+                <button
+                  type="button"
+                  class="toggle-password"
+                  data-target="login-password"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >
+                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                    <line x1="2" y1="2" x2="22" y2="22" />
+                  </svg>
+                </button>
+              </div>
+              <p class="caps-warning" id="login-caps-warning" hidden>Caps Lock is on</p>
+              <p class="field-error" id="login-password-error" role="alert"></p>
+            </div>
+
+            <div class="remember-row">
+              <label for="remember-me">
+                <input id="remember-me" name="remember" type="checkbox" />
+                Keep me signed in for 24 hours
+              </label>
+            </div>
+
+            <button type="submit" class="btn" id="login-submit-btn">
+              <span class="btn-text">Sign in</span>
+              <span class="btn-spinner" aria-hidden="true"></span>
+            </button>
+
+            <div class="demo-box">
+              <span>Demo account: <code>demo@example.com</code></span>
+              <button type="button" class="demo-fill-btn" id="fill-demo-btn">
+                Fill Demo
               </button>
             </div>
-            <p class="field-error" id="register-confirm-error" role="alert"></p>
-          </div>
 
-          <div class="terms-row">
-            <label for="register-terms">
-              <input id="register-terms" name="terms" type="checkbox" required />
-              I agree to the Terms &amp; Privacy Policy
-            </label>
-            <p class="field-error" id="register-terms-error" role="alert"></p>
-          </div>
+            <div class="switch-link">
+              <p>
+                New to Workspace OS?
+                <button type="button" class="link-btn strong" data-switch-view="register">
+                  Create an account
+                </button>
+              </p>
+            </div>
+          </form>
+        </section>
 
-          <button type="submit" class="btn">
-            <span class="btn-text">Create Account</span>
-            <span class="btn-spinner" aria-hidden="true"></span>
-          </button>
-
-          <div class="switch-link">
-            <p>
-              Already have an account?
-              <button
-                type="button"
-                class="link-btn strong"
-                data-switch-view="login"
-              >
-                Login
-              </button>
+        <!-- Two-Factor Authentication View -->
+        <section
+          id="mfa-view"
+          class="auth-view"
+          aria-labelledby="mfa-heading"
+          hidden
+        >
+          <div class="auth-head">
+            <h1 id="mfa-heading">Two-factor verification</h1>
+            <p class="auth-sub">
+              Enter the 6-digit code from your authenticator app or a backup recovery code.
             </p>
           </div>
-        </form>
-      </section>
 
-      <!-- Forgot Password View -->
-      <section
-        id="forgot-view"
-        class="auth-view"
-        aria-labelledby="forgot-heading"
-        hidden
-      >
-        <h1 id="forgot-heading">Reset Password</h1>
-        <p class="view-subtitle">
-          Enter your registered email address and we will send password reset
-          instructions.
-        </p>
-        <form id="forgot-form" novalidate>
-          <div class="field-group">
-            <label class="sr-only" for="forgot-email">Email Address</label>
-            <div class="input-box">
-              <input
-                id="forgot-email"
-                name="email"
-                type="email"
-                placeholder="Email Address"
-                autocomplete="email"
-                maxlength="254"
-                aria-describedby="forgot-email-error"
-                required
-              />
-              <span class="input-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="currentColor">
-                  <path
-                    d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"
-                  />
-                </svg>
-              </span>
+          <form id="mfa-form" novalidate>
+            <div class="field-group">
+              <label class="field-label" for="mfa-code">Verification Code</label>
+              <div class="input-box">
+                <input
+                  id="mfa-code"
+                  name="mfaCode"
+                  type="text"
+                  inputmode="text"
+                  autocomplete="one-time-code"
+                  maxlength="12"
+                  placeholder="123456 or ABCD-EFGH"
+                  aria-describedby="mfa-code-error"
+                  required
+                />
+              </div>
+              <p class="field-error" id="mfa-code-error" role="alert"></p>
             </div>
-            <p class="field-error" id="forgot-email-error" role="alert"></p>
+
+            <button type="submit" class="btn">
+              <span class="btn-text">Verify &amp; Sign in</span>
+              <span class="btn-spinner" aria-hidden="true"></span>
+            </button>
+
+            <div class="switch-link">
+              <p>
+                <button type="button" class="link-btn strong" data-switch-view="login">
+                  Back to Sign in
+                </button>
+              </p>
+            </div>
+          </form>
+        </section>
+
+        <!-- Register View -->
+        <section
+          id="register-view"
+          class="auth-view"
+          aria-labelledby="register-heading"
+          hidden
+        >
+          <div class="auth-head">
+            <h1 id="register-heading">Create account</h1>
+            <p class="auth-sub">Set up your private workspace in a few seconds.</p>
           </div>
 
-          <button type="submit" class="btn">
-            <span class="btn-text">Send Reset Link</span>
-            <span class="btn-spinner" aria-hidden="true"></span>
-          </button>
+          <form id="register-form" novalidate>
+            <div class="field-group">
+              <label class="field-label" for="register-username">Username</label>
+              <div class="input-box">
+                <input
+                  id="register-username"
+                  name="username"
+                  type="text"
+                  placeholder="e.g. aditya_dev"
+                  autocomplete="username"
+                  maxlength="30"
+                  aria-describedby="register-username-error"
+                  required
+                />
+              </div>
+              <p class="field-error" id="register-username-error" role="alert"></p>
+            </div>
 
-          <div class="switch-link">
-            <p>
-              Remembered your password?
-              <button
-                type="button"
-                class="link-btn strong"
-                data-switch-view="login"
-              >
-                Back to Login
-              </button>
+            <div class="field-group">
+              <label class="field-label" for="register-email">Email Address</label>
+              <div class="input-box">
+                <input
+                  id="register-email"
+                  name="email"
+                  type="email"
+                  placeholder="you@example.com"
+                  autocomplete="email"
+                  maxlength="254"
+                  aria-describedby="register-email-error"
+                  required
+                />
+              </div>
+              <p class="field-error" id="register-email-error" role="alert"></p>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="register-password">Password</label>
+              <div class="input-box">
+                <input
+                  id="register-password"
+                  name="password"
+                  type="password"
+                  placeholder="8+ chars, 1 uppercase, 1 number"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  aria-describedby="register-password-error password-strength-text register-caps-warning"
+                  required
+                />
+                <button
+                  type="button"
+                  class="toggle-password"
+                  data-target="register-password"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >
+                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                    <line x1="2" y1="2" x2="22" y2="22" />
+                  </svg>
+                </button>
+              </div>
+              <p class="caps-warning" id="register-caps-warning" hidden>Caps Lock is on</p>
+              <div class="strength-meter" id="strength-meter" hidden>
+                <div class="strength-track" aria-hidden="true">
+                  <div class="strength-fill" id="strength-fill"></div>
+                </div>
+                <span class="strength-label" id="password-strength-text"></span>
+              </div>
+              <p class="field-error" id="register-password-error" role="alert"></p>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="register-confirm">Confirm Password</label>
+              <div class="input-box">
+                <input
+                  id="register-confirm"
+                  name="confirmPassword"
+                  type="password"
+                  placeholder="Re-enter password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  aria-describedby="register-confirm-error"
+                  required
+                />
+                <button
+                  type="button"
+                  class="toggle-password"
+                  data-target="register-confirm"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >
+                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                    <line x1="2" y1="2" x2="22" y2="22" />
+                  </svg>
+                </button>
+              </div>
+              <p class="field-error" id="register-confirm-error" role="alert"></p>
+            </div>
+
+            <div class="terms-row">
+              <label for="register-terms">
+                <input id="register-terms" name="terms" type="checkbox" required />
+                I agree to the Terms &amp; Privacy Policy
+              </label>
+              <p class="field-error" id="register-terms-error" role="alert"></p>
+            </div>
+
+            <button type="submit" class="btn">
+              <span class="btn-text">Create account</span>
+              <span class="btn-spinner" aria-hidden="true"></span>
+            </button>
+
+            <div class="switch-link">
+              <p>
+                Already have an account?
+                <button type="button" class="link-btn strong" data-switch-view="login">
+                  Sign in
+                </button>
+              </p>
+            </div>
+          </form>
+        </section>
+
+        <!-- Forgot Password View -->
+        <section
+          id="forgot-view"
+          class="auth-view"
+          aria-labelledby="forgot-heading"
+          hidden
+        >
+          <div class="auth-head">
+            <h1 id="forgot-heading">Reset password</h1>
+            <p class="auth-sub">
+              Enter your registered email to receive a one-time reset link.
             </p>
           </div>
-        </form>
-      </section>
-
-      <!-- Reset Password View -->
-      <section
-        id="reset-view"
-        class="auth-view"
-        aria-labelledby="reset-heading"
-        hidden
-      >
-        <h1 id="reset-heading">Set New Password</h1>
-        <p class="view-subtitle">
-          Choose a strong new password for your account.
-        </p>
-        <form id="reset-form" novalidate>
-          <div class="field-group">
-            <label class="sr-only" for="reset-password">New Password</label>
-            <div class="input-box">
-              <input
-                id="reset-password"
-                name="password"
-                type="password"
-                placeholder="New Password"
-                autocomplete="new-password"
-                maxlength="128"
-                aria-describedby="reset-password-error reset-caps-warning"
-                required
-              />
-              <button
-                type="button"
-                class="toggle-password"
-                data-target="reset-password"
-                aria-label="Show password"
-                aria-pressed="false"
-              >
-                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
-                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
-                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                  <line x1="2" y1="2" x2="22" y2="22" />
-                </svg>
-              </button>
+          <form id="forgot-form" novalidate>
+            <div class="field-group">
+              <label class="field-label" for="forgot-email">Email Address</label>
+              <div class="input-box">
+                <input
+                  id="forgot-email"
+                  name="email"
+                  type="email"
+                  placeholder="you@example.com"
+                  autocomplete="email"
+                  maxlength="254"
+                  aria-describedby="forgot-email-error"
+                  required
+                />
+              </div>
+              <p class="field-error" id="forgot-email-error" role="alert"></p>
             </div>
-            <p class="caps-warning" id="reset-caps-warning" hidden>
-              Caps Lock is on
-            </p>
-            <p class="field-error" id="reset-password-error" role="alert"></p>
-          </div>
 
-          <div class="field-group">
-            <label class="sr-only" for="reset-confirm">Confirm New Password</label>
-            <div class="input-box">
-              <input
-                id="reset-confirm"
-                name="confirmPassword"
-                type="password"
-                placeholder="Confirm New Password"
-                autocomplete="new-password"
-                maxlength="128"
-                aria-describedby="reset-confirm-error"
-                required
-              />
-              <button
-                type="button"
-                class="toggle-password"
-                data-target="reset-confirm"
-                aria-label="Show password"
-                aria-pressed="false"
-              >
-                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
-                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
-                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                  <line x1="2" y1="2" x2="22" y2="22" />
-                </svg>
-              </button>
+            <button type="submit" class="btn">
+              <span class="btn-text">Send reset link</span>
+              <span class="btn-spinner" aria-hidden="true"></span>
+            </button>
+
+            <div class="switch-link">
+              <p>
+                Remembered your password?
+                <button type="button" class="link-btn strong" data-switch-view="login">
+                  Back to Sign in
+                </button>
+              </p>
             </div>
-            <p class="field-error" id="reset-confirm-error" role="alert"></p>
-          </div>
+          </form>
+        </section>
 
-          <button type="submit" class="btn">
-            <span class="btn-text">Update Password</span>
-            <span class="btn-spinner" aria-hidden="true"></span>
-          </button>
-
-          <div class="switch-link">
-            <p>
-              <button
-                type="button"
-                class="link-btn strong"
-                data-switch-view="login"
-              >
-                Back to Login
-              </button>
-            </p>
+        <!-- Reset Password View -->
+        <section
+          id="reset-view"
+          class="auth-view"
+          aria-labelledby="reset-heading"
+          hidden
+        >
+          <div class="auth-head">
+            <h1 id="reset-heading">Set new password</h1>
+            <p class="auth-sub">Choose a strong password for your account.</p>
           </div>
-        </form>
+          <form id="reset-form" novalidate>
+            <div class="field-group">
+              <label class="field-label" for="reset-password">New Password</label>
+              <div class="input-box">
+                <input
+                  id="reset-password"
+                  name="password"
+                  type="password"
+                  placeholder="8+ chars, 1 uppercase, 1 number"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  aria-describedby="reset-password-error reset-caps-warning"
+                  required
+                />
+                <button
+                  type="button"
+                  class="toggle-password"
+                  data-target="reset-password"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >
+                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                    <line x1="2" y1="2" x2="22" y2="22" />
+                  </svg>
+                </button>
+              </div>
+              <p class="caps-warning" id="reset-caps-warning" hidden>Caps Lock is on</p>
+              <p class="field-error" id="reset-password-error" role="alert"></p>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="reset-confirm">Confirm New Password</label>
+              <div class="input-box">
+                <input
+                  id="reset-confirm"
+                  name="confirmPassword"
+                  type="password"
+                  placeholder="Re-enter password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  aria-describedby="reset-confirm-error"
+                  required
+                />
+                <button
+                  type="button"
+                  class="toggle-password"
+                  data-target="reset-confirm"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >
+                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                    <line x1="2" y1="2" x2="22" y2="22" />
+                  </svg>
+                </button>
+              </div>
+              <p class="field-error" id="reset-confirm-error" role="alert"></p>
+            </div>
+
+            <button type="submit" class="btn">
+              <span class="btn-text">Update password</span>
+              <span class="btn-spinner" aria-hidden="true"></span>
+            </button>
+
+            <div class="switch-link">
+              <p>
+                <button type="button" class="link-btn strong" data-switch-view="login">
+                  Back to Sign in
+                </button>
+              </p>
+            </div>
+          </form>
+        </section>
       </section>
     </main>
 
-    <!-- Protected FinTech Expense & Budget Dashboard -->
-    <section
-      id="dashboard-view"
-      class="dashboard-shell"
-      aria-labelledby="dash-title"
-      hidden
-    >
-      <header class="dash-header">
-        <div class="dash-brand">
-          <div class="dash-logo" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path
-                d="M21 7H5a2 2 0 0 1 0-4h14v2H5v.01L21 5v2zm0 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 0 2 2h16zm-4 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"
-              />
-            </svg>
-          </div>
+    <!-- Full SaaS App Shell (Sidebar + Main Workspace) -->
+    <div id="dashboard-view" class="app-shell" aria-labelledby="dash-title" hidden>
+      <aside class="app-sidebar" aria-label="Primary Navigation">
+        <div class="sidebar-brand">
+          <span class="brand-mark dark" aria-hidden="true">W</span>
           <div>
-            <h1 id="dash-title">FinTrack</h1>
-            <p class="dash-subtitle" id="dash-subtitle">
-              Smart Expense &amp; Budget Tracker
-            </p>
+            <strong class="sidebar-title">Workspace OS</strong>
+            <span class="sidebar-sub">Personal Suite</span>
           </div>
-          <nav class="workspace-tabs" aria-label="Workspaces">
-            <button
-              type="button"
-              class="ws-tab is-active"
-              data-workspace="finance"
-              aria-pressed="true"
-            >
-              FinTrack
-            </button>
-            <button
-              type="button"
-              class="ws-tab"
-              data-workspace="tasks"
-              aria-pressed="false"
-            >
-              TaskBoard
-            </button>
-          </nav>
         </div>
 
-        <div class="dash-actions">
-          <div class="dash-user-meta">
+        <nav class="workspace-nav" aria-label="Workspaces">
+          <button
+            type="button"
+            class="ws-tab is-active"
+            data-workspace="finance"
+            aria-pressed="true"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <rect x="2" y="5" width="20" height="14" rx="2" />
+              <path d="M2 10h20" />
+            </svg>
+            <span>FinTrack</span>
+          </button>
+
+          <button
+            type="button"
+            class="ws-tab"
+            data-workspace="tasks"
+            aria-pressed="false"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <rect x="3" y="4" width="5" height="16" rx="1" />
+              <rect x="10" y="4" width="5" height="11" rx="1" />
+              <rect x="17" y="4" width="4" height="14" rx="1" />
+            </svg>
+            <span>TaskBoard</span>
+          </button>
+
+          <button
+            type="button"
+            class="ws-tab"
+            data-workspace="security"
+            aria-pressed="false"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M12 2 4 5v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V5l-8-3z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+            <span>Security</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="user-card">
             <span class="session-user" id="session-user"></span>
             <span class="session-expiry" id="session-expiry"></span>
           </div>
-          <label class="sr-only" for="dash-month">Select Month</label>
-          <input
-            id="dash-month"
-            class="dash-month-input"
-            type="month"
-            data-finance-only
-          />
-          <input
-            id="import-csv-file"
-            type="file"
-            accept=".csv,text/csv"
-            hidden
-          />
-          <button
-            type="button"
-            id="import-csv-btn"
-            class="dash-btn-secondary"
-            data-finance-only
-          >
-            Import CSV
-          </button>
-          <a
-            id="export-csv-btn"
-            class="dash-btn-secondary"
-            href="#"
-            data-finance-only
-          >
-            Export CSV
-          </a>
-          <button
-            type="button"
-            id="print-report-btn"
-            class="dash-btn-secondary"
-            data-finance-only
-          >
-            Print PDF
-          </button>
-          <button type="button" id="logout-btn" class="dash-btn-logout">
-            Sign Out
+          <button type="button" id="logout-btn" class="dash-btn-logout full">
+            Sign out
           </button>
         </div>
-      </header>
+      </aside>
 
-      <div
-        id="dash-status"
-        class="status-banner"
-        role="status"
-        aria-live="polite"
-        hidden
-      ></div>
-
-      <div id="workspace-finance">
-      <section class="kpi-grid" aria-label="Monthly Summary">
-        <article class="kpi-card kpi-income">
-          <span class="kpi-label">Total Income</span>
-          <strong class="kpi-value" id="kpi-income">₹0.00</strong>
-        </article>
-        <article class="kpi-card kpi-expense">
-          <span class="kpi-label">Total Expense</span>
-          <strong class="kpi-value" id="kpi-expense">₹0.00</strong>
-        </article>
-        <article class="kpi-card kpi-balance">
-          <span class="kpi-label">Net Balance</span>
-          <strong class="kpi-value" id="kpi-balance">₹0.00</strong>
-        </article>
-        <article class="kpi-card kpi-savings">
-          <span class="kpi-label">Savings Rate</span>
-          <strong class="kpi-value" id="kpi-savings-rate">0%</strong>
-        </article>
-      </section>
-
-      <div class="dash-grid">
-        <div class="dash-col">
-          <section class="dash-card" aria-labelledby="budget-heading">
-            <div class="card-header">
-              <h2 id="budget-heading">Monthly Budget</h2>
-              <span class="budget-pill" id="budget-pill">No budget set</span>
-            </div>
-            <p class="budget-stats" id="budget-stats">
-              Set a monthly spending limit to track utilization.
+      <main class="app-main">
+        <header class="app-topbar">
+          <div>
+            <h1 id="dash-title">FinTrack</h1>
+            <p class="dash-subtitle" id="dash-subtitle">
+              Expenses, budgets, and monthly cashflow
             </p>
-            <div class="budget-track" aria-hidden="true">
-              <div class="budget-fill" id="budget-progress-fill"></div>
-            </div>
-            <form id="budget-form" class="budget-form" novalidate>
-              <label class="sr-only" for="budget-limit-input">
-                Monthly Budget Limit (INR)
-              </label>
-              <input
-                id="budget-limit-input"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="Set limit (₹)"
-                required
-              />
-              <button type="submit" class="dash-btn-primary">Save Budget</button>
-            </form>
+          </div>
+
+          <div class="dash-actions">
+            <label class="sr-only" for="dash-month">Select Month</label>
+            <input
+              id="dash-month"
+              class="dash-month-input"
+              type="month"
+              data-finance-only
+            />
+            <input
+              id="import-csv-file"
+              type="file"
+              accept=".csv,text/csv"
+              hidden
+            />
+            <button
+              type="button"
+              id="import-csv-btn"
+              class="dash-btn-secondary"
+              data-finance-only
+            >
+              Import CSV
+            </button>
+            <a
+              id="export-csv-btn"
+              class="dash-btn-secondary"
+              href="#"
+              data-finance-only
+            >
+              Export CSV
+            </a>
+            <button
+              type="button"
+              id="print-report-btn"
+              class="dash-btn-secondary"
+              data-finance-only
+            >
+              Print PDF
+            </button>
+          </div>
+        </header>
+
+        <div
+          id="dash-status"
+          class="status-banner"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
+
+        <!-- Workspace 1: FinTrack Pro -->
+        <div id="workspace-finance">
+          <section class="kpi-grid" aria-label="Monthly Summary">
+            <article class="kpi-card kpi-income">
+              <span class="kpi-label">Total Income</span>
+              <strong class="kpi-value mono" id="kpi-income">₹0.00</strong>
+            </article>
+            <article class="kpi-card kpi-expense">
+              <span class="kpi-label">Total Expense</span>
+              <strong class="kpi-value mono" id="kpi-expense">₹0.00</strong>
+            </article>
+            <article class="kpi-card kpi-balance">
+              <span class="kpi-label">Net Balance</span>
+              <strong class="kpi-value mono" id="kpi-balance">₹0.00</strong>
+            </article>
+            <article class="kpi-card kpi-savings">
+              <span class="kpi-label">Savings Rate</span>
+              <strong class="kpi-value mono" id="kpi-savings-rate">0%</strong>
+            </article>
           </section>
 
-          <section class="dash-card" aria-labelledby="add-tx-heading">
-            <div class="card-header">
-              <h2 id="add-tx-heading">Add Transaction</h2>
-              <button
-                type="button"
-                id="tx-cancel-edit"
-                class="dash-btn-secondary compact"
-                hidden
-              >
-                Cancel Edit
-              </button>
+          <div class="dash-grid">
+            <div class="dash-col">
+              <section class="dash-card" aria-labelledby="budget-heading">
+                <div class="card-header">
+                  <h2 id="budget-heading">Monthly Budget</h2>
+                  <span class="budget-pill" id="budget-pill">No budget set</span>
+                </div>
+                <p class="budget-stats" id="budget-stats">
+                  Set a monthly spending limit to track utilization.
+                </p>
+                <div class="budget-track" aria-hidden="true">
+                  <div class="budget-fill" id="budget-progress-fill"></div>
+                </div>
+                <form id="budget-form" class="budget-form" novalidate>
+                  <label class="sr-only" for="budget-limit-input">
+                    Monthly Budget Limit (INR)
+                  </label>
+                  <input
+                    id="budget-limit-input"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="Set limit (₹)"
+                    required
+                  />
+                  <button type="submit" class="dash-btn-primary">Save</button>
+                </form>
+              </section>
+
+              <section class="dash-card" aria-labelledby="add-tx-heading">
+                <div class="card-header">
+                  <h2 id="add-tx-heading">Add Transaction</h2>
+                  <button
+                    type="button"
+                    id="tx-cancel-edit"
+                    class="dash-btn-secondary compact"
+                    hidden
+                  >
+                    Cancel Edit
+                  </button>
+                </div>
+                <form id="tx-form" class="tx-form" novalidate>
+                  <div class="tx-row-2">
+                    <div>
+                      <label class="dash-label" for="tx-type">Type</label>
+                      <select id="tx-type" name="txType" required>
+                        <option value="expense">Expense</option>
+                        <option value="income">Income</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="dash-label" for="tx-amount">Amount (₹)</label>
+                      <input
+                        id="tx-amount"
+                        name="amount"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        placeholder="0.00"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div class="tx-row-2">
+                    <div>
+                      <label class="dash-label" for="tx-category">Category</label>
+                      <select id="tx-category" name="category" required>
+                        <option value="Food & Dining">Food &amp; Dining</option>
+                        <option value="Rent & Bills">Rent &amp; Bills</option>
+                        <option value="Transport">Transport</option>
+                        <option value="Shopping">Shopping</option>
+                        <option value="Health">Health</option>
+                        <option value="Entertainment">Entertainment</option>
+                        <option value="Salary">Salary</option>
+                        <option value="Freelance">Freelance</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="dash-label" for="tx-date">Date</label>
+                      <input id="tx-date" name="txDate" type="date" required />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="dash-label" for="tx-description">Description</label>
+                    <input
+                      id="tx-description"
+                      name="description"
+                      type="text"
+                      maxlength="120"
+                      placeholder="e.g. Weekly groceries or salary"
+                      required
+                    />
+                  </div>
+
+                  <button type="submit" id="tx-submit-btn" class="dash-btn-primary full">
+                    Add Transaction
+                  </button>
+                </form>
+              </section>
+
+              <section class="dash-card" aria-labelledby="goals-heading">
+                <div class="card-header">
+                  <h2 id="goals-heading">Savings Goals</h2>
+                  <span class="chart-caption" id="goals-count">0 goals</span>
+                </div>
+                <ul id="goals-list" class="pro-list"></ul>
+                <form id="goal-form" class="inline-pro-form" novalidate>
+                  <label class="sr-only" for="goal-title">Goal Name</label>
+                  <input
+                    id="goal-title"
+                    type="text"
+                    maxlength="80"
+                    placeholder="Goal (e.g. Emergency Fund)"
+                    required
+                  />
+                  <label class="sr-only" for="goal-target">Target (₹)</label>
+                  <input
+                    id="goal-target"
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    placeholder="Target ₹"
+                    required
+                  />
+                  <button type="submit" class="dash-btn-primary">Add</button>
+                </form>
+              </section>
             </div>
-            <form id="tx-form" class="tx-form" novalidate>
-              <div class="tx-row-2">
-                <div>
-                  <label class="dash-label" for="tx-type">Type</label>
-                  <select id="tx-type" name="txType" required>
+
+            <div class="dash-col">
+              <section class="dash-card" aria-labelledby="trend-heading">
+                <div class="card-header">
+                  <h2 id="trend-heading">6-Month Cashflow</h2>
+                  <div class="trend-legend" aria-hidden="true">
+                    <span class="legend-dot income"></span> Income
+                    <span class="legend-dot expense"></span> Expense
+                  </div>
+                </div>
+                <div id="trend-chart" class="trend-chart"></div>
+              </section>
+
+              <section class="dash-card" aria-labelledby="chart-heading">
+                <div class="card-header">
+                  <h2 id="chart-heading">Spending by Category</h2>
+                  <span class="chart-caption" id="chart-caption">Expenses</span>
+                </div>
+                <div id="category-chart" class="category-chart"></div>
+              </section>
+
+              <section class="dash-card" aria-labelledby="bills-heading">
+                <div class="card-header">
+                  <h2 id="bills-heading">Recurring Bills</h2>
+                  <span class="chart-caption" id="bills-count">0 bills</span>
+                </div>
+                <ul id="bills-list" class="pro-list"></ul>
+                <form id="bill-form" class="inline-pro-form bill-form" novalidate>
+                  <label class="sr-only" for="bill-title">Bill Name</label>
+                  <input
+                    id="bill-title"
+                    type="text"
+                    maxlength="80"
+                    placeholder="Bill (e.g. WiFi)"
+                    required
+                  />
+                  <label class="sr-only" for="bill-category">Bill Category</label>
+                  <select id="bill-category" required>
+                    <option value="Rent & Bills">Rent &amp; Bills</option>
+                    <option value="Entertainment">Entertainment</option>
+                    <option value="Health">Health</option>
+                    <option value="Transport">Transport</option>
+                    <option value="Other">Other</option>
+                  </select>
+                  <label class="sr-only" for="bill-amount">Amount (₹)</label>
+                  <input
+                    id="bill-amount"
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    placeholder="Amount ₹"
+                    required
+                  />
+                  <label class="sr-only" for="bill-due-day">Due Day (1-31)</label>
+                  <input
+                    id="bill-due-day"
+                    type="number"
+                    min="1"
+                    max="31"
+                    placeholder="Day"
+                    required
+                  />
+                  <button type="submit" class="dash-btn-primary">Add Recurring Bill</button>
+                </form>
+              </section>
+
+              <section class="dash-card" aria-labelledby="ledger-heading">
+                <div class="card-header">
+                  <h2 id="ledger-heading">Transactions</h2>
+                  <span class="tx-count" id="tx-count">0 items</span>
+                </div>
+
+                <div class="filter-bar">
+                  <label class="sr-only" for="filter-search">Search</label>
+                  <input
+                    id="filter-search"
+                    type="search"
+                    maxlength="80"
+                    placeholder="Search description..."
+                  />
+                  <label class="sr-only" for="filter-type">Filter Type</label>
+                  <select id="filter-type">
+                    <option value="">All Types</option>
                     <option value="expense">Expense</option>
                     <option value="income">Income</option>
                   </select>
-                </div>
-                <div>
-                  <label class="dash-label" for="tx-amount">Amount (₹)</label>
-                  <input
-                    id="tx-amount"
-                    name="amount"
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    placeholder="0.00"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div class="tx-row-2">
-                <div>
-                  <label class="dash-label" for="tx-category">Category</label>
-                  <select id="tx-category" name="category" required>
+                  <label class="sr-only" for="filter-category">Filter Category</label>
+                  <select id="filter-category">
+                    <option value="">All Categories</option>
                     <option value="Food & Dining">Food &amp; Dining</option>
                     <option value="Rent & Bills">Rent &amp; Bills</option>
                     <option value="Transport">Transport</option>
@@ -667,306 +879,321 @@
                     <option value="Other">Other</option>
                   </select>
                 </div>
-                <div>
-                  <label class="dash-label" for="tx-date">Date</label>
-                  <input id="tx-date" name="txDate" type="date" required />
-                </div>
-              </div>
 
-              <div>
-                <label class="dash-label" for="tx-description">Description</label>
-                <input
-                  id="tx-description"
-                  name="description"
-                  type="text"
-                  maxlength="120"
-                  placeholder="e.g., Weekly Groceries or Salary"
-                  required
-                />
-              </div>
-
-              <button type="submit" id="tx-submit-btn" class="dash-btn-primary full">
-                Add Transaction
-              </button>
-            </form>
-          </section>
-
-          <section class="dash-card" aria-labelledby="goals-heading">
-            <div class="card-header">
-              <h2 id="goals-heading">Savings Goals</h2>
-              <span class="chart-caption" id="goals-count">0 goals</span>
-            </div>
-            <ul id="goals-list" class="pro-list"></ul>
-            <form id="goal-form" class="inline-pro-form" novalidate>
-              <label class="sr-only" for="goal-title">Goal Name</label>
-              <input
-                id="goal-title"
-                type="text"
-                maxlength="80"
-                placeholder="Goal (e.g., New Laptop)"
-                required
-              />
-              <label class="sr-only" for="goal-target">Target (₹)</label>
-              <input
-                id="goal-target"
-                type="number"
-                min="1"
-                step="0.01"
-                placeholder="Target ₹"
-                required
-              />
-              <button type="submit" class="dash-btn-primary">Add Goal</button>
-            </form>
-          </section>
-        </div>
-
-        <div class="dash-col">
-          <section class="dash-card" aria-labelledby="trend-heading">
-            <div class="card-header">
-              <h2 id="trend-heading">6-Month Income vs Expense</h2>
-              <div class="trend-legend" aria-hidden="true">
-                <span class="legend-dot income"></span> Income
-                <span class="legend-dot expense"></span> Expense
-              </div>
-            </div>
-            <div id="trend-chart" class="trend-chart"></div>
-          </section>
-
-          <section class="dash-card" aria-labelledby="chart-heading">
-            <div class="card-header">
-              <h2 id="chart-heading">Spending by Category</h2>
-              <span class="chart-caption" id="chart-caption">Expenses</span>
-            </div>
-            <div id="category-chart" class="category-chart"></div>
-          </section>
-
-          <section class="dash-card" aria-labelledby="bills-heading">
-            <div class="card-header">
-              <h2 id="bills-heading">Recurring Bills</h2>
-              <span class="chart-caption" id="bills-count">0 bills</span>
-            </div>
-            <ul id="bills-list" class="pro-list"></ul>
-            <form id="bill-form" class="inline-pro-form bill-form" novalidate>
-              <label class="sr-only" for="bill-title">Bill Name</label>
-              <input
-                id="bill-title"
-                type="text"
-                maxlength="80"
-                placeholder="Bill (e.g., WiFi)"
-                required
-              />
-              <label class="sr-only" for="bill-category">Bill Category</label>
-              <select id="bill-category" required>
-                <option value="Rent & Bills">Rent &amp; Bills</option>
-                <option value="Entertainment">Entertainment</option>
-                <option value="Health">Health</option>
-                <option value="Transport">Transport</option>
-                <option value="Other">Other</option>
-              </select>
-              <label class="sr-only" for="bill-amount">Amount (₹)</label>
-              <input
-                id="bill-amount"
-                type="number"
-                min="1"
-                step="0.01"
-                placeholder="Amount ₹"
-                required
-              />
-              <label class="sr-only" for="bill-due-day">Due Day (1-31)</label>
-              <input
-                id="bill-due-day"
-                type="number"
-                min="1"
-                max="31"
-                placeholder="Day"
-                required
-              />
-              <button type="submit" class="dash-btn-primary">Add Bill</button>
-            </form>
-          </section>
-
-          <section class="dash-card" aria-labelledby="ledger-heading">
-            <div class="card-header">
-              <h2 id="ledger-heading">Transactions</h2>
-              <span class="tx-count" id="tx-count">0 items</span>
-            </div>
-
-            <div class="filter-bar">
-              <label class="sr-only" for="filter-search">Search</label>
-              <input
-                id="filter-search"
-                type="search"
-                maxlength="80"
-                placeholder="Search description..."
-              />
-              <label class="sr-only" for="filter-type">Filter Type</label>
-              <select id="filter-type">
-                <option value="">All Types</option>
-                <option value="expense">Expense</option>
-                <option value="income">Income</option>
-              </select>
-              <label class="sr-only" for="filter-category">Filter Category</label>
-              <select id="filter-category">
-                <option value="">All Categories</option>
-                <option value="Food & Dining">Food &amp; Dining</option>
-                <option value="Rent & Bills">Rent &amp; Bills</option>
-                <option value="Transport">Transport</option>
-                <option value="Shopping">Shopping</option>
-                <option value="Health">Health</option>
-                <option value="Entertainment">Entertainment</option>
-                <option value="Salary">Salary</option>
-                <option value="Freelance">Freelance</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-
-            <ul id="tx-list" class="tx-list" aria-live="polite"></ul>
-          </section>
-        </div>
-      </div>
-      </div>
-
-      <!-- TaskBoard (Mini-Jira) Workspace -->
-      <div id="workspace-tasks" hidden>
-        <div class="task-top-grid">
-          <section class="dash-card" aria-labelledby="task-form-heading">
-            <div class="card-header">
-              <h2 id="task-form-heading">Create Issue / Task</h2>
-              <button
-                type="button"
-                id="task-cancel-edit"
-                class="dash-btn-secondary compact"
-                hidden
-              >
-                Cancel Edit
-              </button>
-            </div>
-            <form id="task-form" class="tx-form" novalidate>
-              <div>
-                <label class="dash-label" for="task-title">Title</label>
-                <input
-                  id="task-title"
-                  type="text"
-                  maxlength="100"
-                  placeholder="e.g., Fix mobile nav overflow"
-                  required
-                />
-              </div>
-
-              <div class="tx-row-2">
-                <div>
-                  <label class="dash-label" for="task-type">Issue Type</label>
-                  <select id="task-type">
-                    <option value="task">Task</option>
-                    <option value="bug">Bug</option>
-                    <option value="feature">Feature</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="dash-label" for="task-priority">Priority</label>
-                  <select id="task-priority">
-                    <option value="medium">Medium</option>
-                    <option value="low">Low</option>
-                    <option value="high">High</option>
-                    <option value="critical">Critical</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="tx-row-2">
-                <div>
-                  <label class="dash-label" for="task-status">Status</label>
-                  <select id="task-status">
-                    <option value="todo">To Do</option>
-                    <option value="in_progress">In Progress</option>
-                    <option value="done">Done</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="dash-label" for="task-due">Due Date</label>
-                  <input id="task-due" type="date" />
-                </div>
-              </div>
-
-              <div>
-                <label class="dash-label" for="task-description">Description</label>
-                <input
-                  id="task-description"
-                  type="text"
-                  maxlength="500"
-                  placeholder="Optional details or acceptance criteria"
-                />
-              </div>
-
-              <button type="submit" id="task-submit-btn" class="dash-btn-primary full">
-                Create Task
-              </button>
-            </form>
-          </section>
-
-          <section class="dash-card" aria-labelledby="activity-heading">
-            <div class="card-header">
-              <h2 id="activity-heading">Activity Audit Log</h2>
-              <span class="chart-caption">Recent events</span>
-            </div>
-            <ul id="task-activity-list" class="activity-list"></ul>
-          </section>
-        </div>
-
-        <section class="dash-card task-board-card" aria-labelledby="board-heading">
-          <div class="card-header">
-            <h2 id="board-heading">Kanban Board</h2>
-            <div class="filter-bar task-filters">
-              <label class="sr-only" for="task-filter-search">Search tasks</label>
-              <input
-                id="task-filter-search"
-                type="search"
-                maxlength="80"
-                placeholder="Search tasks..."
-              />
-              <label class="sr-only" for="task-filter-priority">Filter priority</label>
-              <select id="task-filter-priority">
-                <option value="">All Priorities</option>
-                <option value="critical">Critical</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-              <label class="sr-only" for="task-filter-type">Filter type</label>
-              <select id="task-filter-type">
-                <option value="">All Types</option>
-                <option value="task">Task</option>
-                <option value="bug">Bug</option>
-                <option value="feature">Feature</option>
-              </select>
+                <ul id="tx-list" class="tx-list" aria-live="polite"></ul>
+              </section>
             </div>
           </div>
+        </div>
 
-          <div class="kanban-grid">
-            <div class="kanban-col">
-              <div class="kanban-col-head">
-                <h3>To Do</h3>
-                <span class="chart-caption" id="count-todo">0</span>
+        <!-- Workspace 2: TaskBoard (Mini-Jira) -->
+        <div id="workspace-tasks" hidden>
+          <div class="task-top-grid">
+            <section class="dash-card" aria-labelledby="task-form-heading">
+              <div class="card-header">
+                <h2 id="task-form-heading">Create Issue / Task</h2>
+                <button
+                  type="button"
+                  id="task-cancel-edit"
+                  class="dash-btn-secondary compact"
+                  hidden
+                >
+                  Cancel Edit
+                </button>
               </div>
-              <ul id="kanban-todo" class="kanban-list"></ul>
+              <form id="task-form" class="tx-form" novalidate>
+                <div>
+                  <label class="dash-label" for="task-title">Title</label>
+                  <input
+                    id="task-title"
+                    type="text"
+                    maxlength="100"
+                    placeholder="e.g. Fix mobile nav overflow"
+                    required
+                  />
+                </div>
+
+                <div class="tx-row-2">
+                  <div>
+                    <label class="dash-label" for="task-type">Issue Type</label>
+                    <select id="task-type">
+                      <option value="task">Task</option>
+                      <option value="bug">Bug</option>
+                      <option value="feature">Feature</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="dash-label" for="task-priority">Priority</label>
+                    <select id="task-priority">
+                      <option value="medium">Medium</option>
+                      <option value="low">Low</option>
+                      <option value="high">High</option>
+                      <option value="critical">Critical</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="tx-row-2">
+                  <div>
+                    <label class="dash-label" for="task-status">Status</label>
+                    <select id="task-status">
+                      <option value="todo">To Do</option>
+                      <option value="in_progress">In Progress</option>
+                      <option value="done">Done</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="dash-label" for="task-due">Due Date</label>
+                    <input id="task-due" type="date" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="dash-label" for="task-description">Description</label>
+                  <input
+                    id="task-description"
+                    type="text"
+                    maxlength="500"
+                    placeholder="Acceptance criteria or notes"
+                  />
+                </div>
+
+                <button type="submit" id="task-submit-btn" class="dash-btn-primary full">
+                  Create Task
+                </button>
+              </form>
+            </section>
+
+            <section class="dash-card" aria-labelledby="activity-heading">
+              <div class="card-header">
+                <h2 id="activity-heading">Activity Audit Log</h2>
+                <span class="chart-caption">Recent events</span>
+              </div>
+              <ul id="task-activity-list" class="activity-list"></ul>
+            </section>
+          </div>
+
+          <section class="dash-card task-board-card" aria-labelledby="board-heading">
+            <div class="card-header wrap-header">
+              <h2 id="board-heading">Kanban Board</h2>
+              <div class="filter-bar task-filters">
+                <label class="sr-only" for="task-filter-search">Search tasks</label>
+                <input
+                  id="task-filter-search"
+                  type="search"
+                  maxlength="80"
+                  placeholder="Search tasks..."
+                />
+                <label class="sr-only" for="task-filter-priority">Filter priority</label>
+                <select id="task-filter-priority">
+                  <option value="">All Priorities</option>
+                  <option value="critical">Critical</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                </select>
+                <label class="sr-only" for="task-filter-type">Filter type</label>
+                <select id="task-filter-type">
+                  <option value="">All Types</option>
+                  <option value="task">Task</option>
+                  <option value="bug">Bug</option>
+                  <option value="feature">Feature</option>
+                </select>
+              </div>
             </div>
-            <div class="kanban-col">
-              <div class="kanban-col-head">
-                <h3>In Progress</h3>
-                <span class="chart-caption" id="count-progress">0</span>
+
+            <div class="kanban-grid">
+              <div class="kanban-col">
+                <div class="kanban-col-head">
+                  <h3>To Do</h3>
+                  <span class="chart-caption" id="count-todo">0</span>
+                </div>
+                <ul id="kanban-todo" class="kanban-list"></ul>
               </div>
-              <ul id="kanban-progress" class="kanban-list"></ul>
+              <div class="kanban-col">
+                <div class="kanban-col-head">
+                  <h3>In Progress</h3>
+                  <span class="chart-caption" id="count-progress">0</span>
+                </div>
+                <ul id="kanban-progress" class="kanban-list"></ul>
+              </div>
+              <div class="kanban-col">
+                <div class="kanban-col-head">
+                  <h3>Done</h3>
+                  <span class="chart-caption" id="count-done">0</span>
+                </div>
+                <ul id="kanban-done" class="kanban-list"></ul>
+              </div>
             </div>
-            <div class="kanban-col">
-              <div class="kanban-col-head">
-                <h3>Done</h3>
-                <span class="chart-caption" id="count-done">0</span>
+          </section>
+        </div>
+
+        <!-- Workspace 3: Cybersecurity Center & Zero-Knowledge Vault -->
+        <div id="workspace-security" hidden>
+          <section class="sec-posture-card dash-card" aria-labelledby="sec-score-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="sec-score-heading">Account Security Posture</h2>
+                <p class="sec-sub">
+                  Real-time audit of 2FA, session hygiene, and encrypted vault protection.
+                </p>
               </div>
-              <ul id="kanban-done" class="kanban-list"></ul>
+              <strong class="sec-score-badge mono" id="sec-score-value">0 / 100</strong>
+            </div>
+            <div class="budget-track" aria-hidden="true">
+              <div class="budget-fill" id="sec-score-fill"></div>
+            </div>
+          </section>
+
+          <div class="dash-grid">
+            <div class="dash-col">
+              <!-- 2FA TOTP Card -->
+              <section class="dash-card" aria-labelledby="totp-heading">
+                <div class="card-header">
+                  <h2 id="totp-heading">Two-Factor Authentication (TOTP)</h2>
+                  <span class="budget-pill" id="totp-status-pill">Disabled</span>
+                </div>
+                <p class="sec-sub" id="totp-summary">
+                  Protect logins with RFC 6238 6-digit authenticator codes and anti-replay checks.
+                </p>
+
+                <div id="totp-setup-panel">
+                  <button type="button" id="totp-start-btn" class="dash-btn-primary">
+                    Set up Authenticator 2FA
+                  </button>
+
+                  <div id="totp-secret-box" class="secret-box" hidden>
+                    <p class="dash-label">Secret Key (Base32 — enter in Authenticator App)</p>
+                    <code id="totp-secret-code" class="mono secret-code"></code>
+                    <p class="dash-label">otpauth URI</p>
+                    <code id="totp-uri-code" class="mono secret-uri"></code>
+                    <form id="totp-enable-form" class="budget-form" novalidate>
+                      <label class="sr-only" for="totp-enable-code">6-digit code</label>
+                      <input
+                        id="totp-enable-code"
+                        type="text"
+                        maxlength="6"
+                        placeholder="Enter 6-digit code"
+                        required
+                      />
+                      <button type="submit" class="dash-btn-primary">Enable 2FA</button>
+                    </form>
+                  </div>
+                </div>
+
+                <div id="recovery-codes-box" class="recovery-box" hidden>
+                  <p class="dash-label">One-Time Backup Recovery Codes (save now — shown once)</p>
+                  <div id="recovery-codes-grid" class="recovery-grid mono"></div>
+                </div>
+
+                <form id="totp-disable-form" class="tx-form" hidden novalidate>
+                  <p class="sec-sub" id="recovery-remaining"></p>
+                  <div class="tx-row-2">
+                    <div>
+                      <label class="dash-label" for="totp-disable-password">Current Password</label>
+                      <input
+                        id="totp-disable-password"
+                        type="password"
+                        maxlength="128"
+                        placeholder="Current password"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label class="dash-label" for="totp-disable-code">2FA or Recovery Code</label>
+                      <input
+                        id="totp-disable-code"
+                        type="text"
+                        maxlength="12"
+                        placeholder="6-digit or XXXX-XXXX"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <button type="submit" class="dash-btn-logout">Disable 2FA</button>
+                </form>
+              </section>
+
+              <!-- Zero-Knowledge AES-GCM Encrypted Vault -->
+              <section class="dash-card" aria-labelledby="vault-heading">
+                <div class="card-header">
+                  <h2 id="vault-heading">Encrypted Notes Vault</h2>
+                  <span class="chart-caption">Client AES-256-GCM</span>
+                </div>
+                <p class="sec-sub">
+                  Secrets are encrypted in your browser with your Vault Passphrase before reaching SQLite.
+                </p>
+
+                <form id="vault-form" class="tx-form" novalidate>
+                  <div class="tx-row-2">
+                    <div>
+                      <label class="dash-label" for="vault-passphrase">Vault Passphrase (Memory Only)</label>
+                      <input
+                        id="vault-passphrase"
+                        type="password"
+                        maxlength="128"
+                        placeholder="Passphrase to encrypt/decrypt"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label class="dash-label" for="vault-title">Note Title</label>
+                      <input
+                        id="vault-title"
+                        type="text"
+                        maxlength="80"
+                        placeholder="e.g. Prod API Key"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="dash-label" for="vault-secret">Secret Content</label>
+                    <input
+                      id="vault-secret"
+                      type="text"
+                      maxlength="2000"
+                      placeholder="Encrypted locally before upload..."
+                      required
+                    />
+                  </div>
+                  <button type="submit" class="dash-btn-primary full">
+                    Encrypt &amp; Store Note
+                  </button>
+                </form>
+
+                <ul id="vault-list" class="pro-list vault-list"></ul>
+              </section>
+            </div>
+
+            <div class="dash-col">
+              <!-- Active Device Sessions -->
+              <section class="dash-card" aria-labelledby="sessions-heading">
+                <div class="card-header">
+                  <h2 id="sessions-heading">Active Device Sessions</h2>
+                  <button
+                    type="button"
+                    id="revoke-others-btn"
+                    class="dash-btn-secondary compact"
+                  >
+                    Revoke Others
+                  </button>
+                </div>
+                <ul id="sessions-list" class="pro-list"></ul>
+              </section>
+
+              <!-- Security Audit Log -->
+              <section class="dash-card" aria-labelledby="sec-audit-heading">
+                <div class="card-header">
+                  <h2 id="sec-audit-heading">Security Audit Log</h2>
+                  <span class="chart-caption">Last 25 events</span>
+                </div>
+                <ul id="security-audit-list" class="activity-list"></ul>
+              </section>
             </div>
           </div>
-        </section>
-      </div>
-    </section>
+        </div>
+      </main>
+    </div>
   </body>
 </html>

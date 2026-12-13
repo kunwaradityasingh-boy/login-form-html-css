@@ -25,11 +25,17 @@ from .finance import (
     validate_tx_date,
 )
 from .security import (
+    RateLimiter,
+    build_otpauth_uri,
+    generate_recovery_codes,
+    generate_totp_secret,
+    sanitize_user_agent,
     validate_email,
     validate_login_identifier,
     validate_password_strength,
     validate_username,
     verify_password,
+    verify_totp_code,
 )
 from .tasks import (
     TASK_PRIORITIES,
@@ -70,6 +76,10 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
     def static_root(self) -> Path:
         return self.server.static_root  # type: ignore[attr-defined]
 
+    @property
+    def rate_limiter(self) -> RateLimiter:
+        return self.server.rate_limiter  # type: ignore[attr-defined]
+
     def log_message(self, format: str, *args: object) -> None:
         if getattr(self.server, "quiet", False):
             return
@@ -81,6 +91,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("X-Permitted-Cross-Domain-Policies", "none")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         if config.IS_HTTPS:
             self.send_header(
                 "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
@@ -91,6 +104,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         status: int,
         payload: dict[str, object],
         cookies: list[str] | None = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> None:
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
@@ -99,10 +113,51 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Pragma", "no-cache")
         self.send_header("Content-Length", str(len(body)))
+        for k, v in (extra_headers or {}).items():
+            self.send_header(k, v)
         for cookie_header in cookies or []:
             self.send_header("Set-Cookie", cookie_header)
         self.end_headers()
         self.wfile.write(body)
+
+    def _check_rate_limit(self, bucket: str, limit: int, window_seconds: int = 60) -> bool:
+        """Return True if request is allowed; sends 429 + Retry-After and returns False if blocked."""
+        key = f"{self._client_ip()}:{bucket}"
+        retry = self.rate_limiter.check(key, limit, window_seconds)
+        if retry > 0:
+            self._send_json(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {
+                    "error": f"Rate limit exceeded. Try again in {retry}s.",
+                    "retryAfterSeconds": retry,
+                },
+                extra_headers={"Retry-After": str(retry)},
+            )
+            return False
+        return True
+
+    def _verify_origin_and_content_type(self, require_json: bool = False) -> bool:
+        """Defense-in-depth CSRF check on Origin header and Content-Type."""
+        origin = self.headers.get("Origin", "").strip()
+        host = self.headers.get("Host", "").strip()
+        if origin and host:
+            origin_netloc = urlparse(origin).netloc.lower()
+            if origin_netloc != host.lower():
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": "Cross-origin request blocked."},
+                )
+                return False
+
+        if require_json:
+            ctype = self.headers.get("Content-Type", "").lower()
+            if not ctype.startswith("application/json"):
+                self._send_json(
+                    HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    {"error": "Content-Type must be application/json."},
+                )
+                return False
+        return True
 
     def _read_json_body(
         self, max_bytes: int = MAX_JSON_BODY_BYTES
@@ -210,6 +265,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
+        if path.startswith("/api/"):
+            if not self._check_rate_limit("api_global", getattr(self.server, "global_rate_limit", 120)):
+                return
         if path == "/api/health":
             self._send_json(HTTPStatus.OK, {"status": "ok"})
             return
@@ -225,6 +283,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/tasks":
             self._handle_list_tasks(parse_qs(parsed.query))
             return
+        if path == "/api/security/overview":
+            self._handle_security_overview()
+            return
         if path.startswith("/api/"):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
             return
@@ -232,9 +293,29 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
+        if not self._verify_origin_and_content_type(require_json=True):
+            return
+        if not self._check_rate_limit("api_global", getattr(self.server, "global_rate_limit", 120)):
+            return
+
+        strict_paths = {
+            "/api/auth/register",
+            "/api/auth/forgot-password",
+            "/api/auth/reset-password",
+            "/api/auth/verify-2fa",
+            "/api/security/totp/enable",
+            "/api/security/totp/disable",
+        }
+        if path in strict_paths:
+            if not self._check_rate_limit(
+                f"strict:{path}", getattr(self.server, "strict_rate_limit", 12)
+            ):
+                return
+
         routes = {
             "/api/auth/register": self._handle_register,
             "/api/auth/login": self._handle_login,
+            "/api/auth/verify-2fa": self._handle_verify_2fa,
             "/api/auth/logout": self._handle_logout,
             "/api/auth/forgot-password": self._handle_forgot_password,
             "/api/auth/reset-password": self._handle_reset_password,
@@ -243,6 +324,11 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             "/api/finance/goals": self._handle_create_goal,
             "/api/finance/bills": self._handle_create_bill,
             "/api/tasks": self._handle_create_task,
+            "/api/security/totp/setup": self._handle_totp_setup,
+            "/api/security/totp/enable": self._handle_totp_enable,
+            "/api/security/totp/disable": self._handle_totp_disable,
+            "/api/security/sessions/revoke-others": self._handle_revoke_other_sessions,
+            "/api/security/vault": self._handle_create_vault_note,
         }
         handler = routes.get(path)
         if handler:
@@ -262,6 +348,10 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
     def do_PUT(self) -> None:
+        if not self._verify_origin_and_content_type(require_json=True):
+            return
+        if not self._check_rate_limit("api_global", getattr(self.server, "global_rate_limit", 120)):
+            return
         path = urlparse(self.path).path
         if path == "/api/finance/budget":
             self._handle_set_budget()
@@ -279,6 +369,10 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
     def do_PATCH(self) -> None:
+        if not self._verify_origin_and_content_type(require_json=True):
+            return
+        if not self._check_rate_limit("api_global", getattr(self.server, "global_rate_limit", 120)):
+            return
         path = urlparse(self.path).path
         if path.startswith("/api/tasks/") and path.endswith("/status"):
             raw_id = path[len("/api/tasks/") : -len("/status")].strip("/")
@@ -287,6 +381,10 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
     def do_DELETE(self) -> None:
+        if not self._verify_origin_and_content_type(require_json=False):
+            return
+        if not self._check_rate_limit("api_global", getattr(self.server, "global_rate_limit", 120)):
+            return
         path = urlparse(self.path).path
         tx_prefix = "/api/finance/transactions/"
         if path.startswith(tx_prefix):
@@ -307,6 +405,16 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         if path.startswith(task_prefix):
             raw_id = path[len(task_prefix) :].strip("/")
             self._handle_delete_task(raw_id)
+            return
+        sess_prefix = "/api/security/sessions/"
+        if path.startswith(sess_prefix):
+            raw_sid = path[len(sess_prefix) :].strip("/")
+            self._handle_revoke_session(raw_sid)
+            return
+        vault_prefix = "/api/security/vault/"
+        if path.startswith(vault_prefix):
+            raw_id = path[len(vault_prefix) :].strip("/")
+            self._handle_delete_vault_note(raw_id)
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
@@ -405,6 +513,13 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         )
 
         if not is_valid:
+            if user:
+                self.db.log_security_event(
+                    int(user["id"]),
+                    "login_failed",
+                    self._client_ip(),
+                    "Failed password attempt",
+                )
             triggered_lock = self.db.record_failed_login(attempt_key)
             if triggered_lock > 0:
                 self._send_json(
@@ -413,6 +528,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                         "error": f"Too many failed attempts. Try again in {triggered_lock}s.",
                         "retryAfterSeconds": triggered_lock,
                     },
+                    extra_headers={"Retry-After": str(triggered_lock)},
                 )
                 return
             self._send_json(
@@ -422,7 +538,41 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             return
 
         self.db.clear_failed_logins(attempt_key)
-        session = self.db.create_session(int(user["id"]), remember_me)
+
+        if int(user["totp_enabled"] or 0) == 1:
+            challenge_token = self.db.create_mfa_challenge(int(user["id"]), remember_me)
+            self.db.log_security_event(
+                int(user["id"]),
+                "mfa_challenge",
+                self._client_ip(),
+                "Password verified; 2FA verification required",
+            )
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "mfaRequired": True,
+                    "challengeToken": challenge_token,
+                    "message": "Enter your 6-digit authenticator or backup recovery code.",
+                },
+            )
+            return
+
+        self._issue_authenticated_session(user, remember_me, event_type="login_success")
+
+    def _issue_authenticated_session(
+        self, user, remember_me: bool, event_type: str = "login_success"
+    ) -> None:
+        user_id = int(user["id"]) if "id" in user.keys() else int(user["user_id"])
+        ua = sanitize_user_agent(self.headers.get("User-Agent", ""))
+        session = self.db.create_session(
+            user_id, remember_me, ip_address=self._client_ip(), user_agent=ua
+        )
+        self.db.log_security_event(
+            user_id,
+            event_type,
+            self._client_ip(),
+            f"Signed in ({'Persistent' if remember_me else 'Tab Session'})",
+        )
 
         max_age = int(session["ttl_seconds"]) if remember_me else None
         cookie = self._build_session_cookie(str(session["session_token"]), max_age)
@@ -437,12 +587,67 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                     "remember": remember_me,
                 },
                 "user": {
-                    "id": int(user["id"]),
+                    "id": user_id,
                     "username": str(user["username"]),
                     "email": str(user["email"]),
+                    "totpEnabled": bool(int(user["totp_enabled"] or 0)),
                 },
             },
             cookies=[cookie],
+        )
+
+    def _handle_verify_2fa(self) -> None:
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        challenge_token = str(body.get("challengeToken", "")).strip()
+        code = str(body.get("code", "")).strip()
+        if not challenge_token or not code:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Challenge token and verification code are required."},
+            )
+            return
+
+        challenge = self.db.peek_mfa_challenge(challenge_token)
+        if not challenge:
+            self._send_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"error": "2FA challenge expired or invalid. Please sign in again."},
+            )
+            return
+
+        user_id = int(challenge["user_id"])
+        guard_key = f"mfa:{self._client_ip()}:{user_id}"
+        if self.db.get_lockout_remaining(guard_key) > 0:
+            self.db.delete_mfa_challenge(challenge_token)
+            self._send_json(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {"error": "Too many failed 2FA attempts. Please login again later."},
+            )
+            return
+
+        method = self.db.verify_second_factor(user_id, code)
+        if not method:
+            self.db.log_security_event(
+                user_id, "mfa_failed", self._client_ip(), "Invalid 2FA code attempt"
+            )
+            locked = self.db.record_failed_login(guard_key)
+            if locked > 0:
+                self.db.delete_mfa_challenge(challenge_token)
+            self._send_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"error": "Invalid or already-used authenticator code."},
+            )
+            return
+
+        self.db.clear_failed_logins(guard_key)
+        self.db.delete_mfa_challenge(challenge_token)
+        self._issue_authenticated_session(
+            challenge,
+            bool(int(challenge["remember_me"])),
+            event_type=f"login_{method}",
         )
 
     def _handle_me(self) -> None:
@@ -469,6 +674,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                     "id": int(session["user_id"]),
                     "username": str(session["username"]),
                     "email": str(session["email"]),
+                    "totpEnabled": bool(int(session["totp_enabled"] or 0)),
                 },
             },
         )
@@ -1039,6 +1245,199 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_json(HTTPStatus.OK, {"message": "Task deleted."})
 
+    # ---- Cybersecurity Center, 2FA TOTP & Encrypted Vault Endpoints ----
+
+    def _handle_security_overview(self) -> None:
+        session = self._require_session(require_csrf=False)
+        if not session:
+            return
+        overview = self.db.get_security_overview(
+            int(session["user_id"]), str(session["token_hash"])
+        )
+        self._send_json(HTTPStatus.OK, overview)
+
+    def _handle_totp_setup(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        secret = generate_totp_secret()
+        self.db.set_pending_totp_secret(int(session["user_id"]), secret)
+        otpauth_uri = build_otpauth_uri(secret, str(session["email"]))
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "secret": secret,
+                "otpauthUri": otpauth_uri,
+                "message": "Add this secret to your authenticator app, then verify with a 6-digit code.",
+            },
+        )
+
+    def _handle_totp_enable(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        code = str(body.get("code", "")).strip()
+        user_id = int(session["user_id"])
+        user = self.db.get_user_totp_state(user_id)
+        if not user or not user["totp_pending_secret"]:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Start 2FA setup first before enabling."},
+            )
+            return
+
+        pending_secret = str(user["totp_pending_secret"])
+        matched_step = verify_totp_code(pending_secret, code, last_used_step=-1)
+        if matched_step is None:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Invalid 6-digit authenticator code."},
+            )
+            return
+
+        recovery_codes = generate_recovery_codes(6)
+        self.db.enable_totp(user_id, pending_secret, matched_step, recovery_codes)
+        self.db.log_security_event(
+            user_id, "2fa_enabled", self._client_ip(), "Enabled TOTP 2FA"
+        )
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "message": "2FA enabled! Save these backup recovery codes safely.",
+                "recoveryCodes": recovery_codes,
+            },
+        )
+
+    def _handle_totp_disable(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        password = str(body.get("password", ""))
+        code = str(body.get("code", "")).strip()
+        user_id = int(session["user_id"])
+        user = self.db.get_user_totp_state(user_id)
+        if not user or int(user["totp_enabled"]) != 1:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "2FA is not enabled."})
+            return
+
+        if not verify_password(
+            password, str(user["password_salt"]), str(user["password_hash"])
+        ):
+            self._send_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"error": "Current password is incorrect."},
+            )
+            return
+
+        if not self.db.verify_second_factor(user_id, code):
+            self._send_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"error": "Valid 2FA or recovery code required to disable 2FA."},
+            )
+            return
+
+        self.db.disable_totp(user_id)
+        self.db.log_security_event(
+            user_id, "2fa_disabled", self._client_ip(), "Disabled TOTP 2FA"
+        )
+        self._send_json(HTTPStatus.OK, {"message": "2FA has been disabled."})
+
+    def _handle_revoke_session(self, raw_sid: str) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not raw_sid or len(raw_sid) > 64:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid session ID."})
+            return
+        if raw_sid == str(session["session_id"]):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Use Sign Out to end your current session."},
+            )
+            return
+        user_id = int(session["user_id"])
+        if not self.db.revoke_session_by_id(user_id, raw_sid):
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Session not found."})
+            return
+        self.db.log_security_event(
+            user_id, "session_revoked", self._client_ip(), f"Revoked session {raw_sid[:8]}..."
+        )
+        self._send_json(HTTPStatus.OK, {"message": "Device session revoked."})
+
+    def _handle_revoke_other_sessions(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        user_id = int(session["user_id"])
+        revoked = self.db.revoke_other_sessions(user_id, str(session["token_hash"]))
+        self.db.log_security_event(
+            user_id,
+            "sessions_revoked_others",
+            self._client_ip(),
+            f"Revoked {revoked} other active session(s)",
+        )
+        self._send_json(
+            HTTPStatus.OK,
+            {"message": f"Signed out of {revoked} other device(s).", "revoked": revoked},
+        )
+
+    def _handle_create_vault_note(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        title = str(body.get("title", "")).strip()
+        ciphertext_b64 = str(body.get("ciphertextB64", "")).strip()
+        iv_b64 = str(body.get("ivB64", "")).strip()
+        salt_b64 = str(body.get("saltB64", "")).strip()
+
+        if not title or len(title) > 80:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Note title must be 1-80 characters."})
+            return
+        if not ciphertext_b64 or not iv_b64 or not salt_b64 or len(ciphertext_b64) > 8192:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST, {"error": "Encrypted payload is invalid or too large."}
+            )
+            return
+
+        user_id = int(session["user_id"])
+        note = self.db.create_vault_note(
+            user_id, title, ciphertext_b64, iv_b64, salt_b64
+        )
+        self.db.log_security_event(
+            user_id, "vault_note_added", self._client_ip(), f"Stored encrypted note: {title}"
+        )
+        self._send_json(
+            HTTPStatus.CREATED, {"message": "Encrypted note saved to vault.", "note": note}
+        )
+
+    def _handle_delete_vault_note(self, raw_id: str) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not raw_id.isdigit():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid note ID."})
+            return
+        user_id = int(session["user_id"])
+        if not self.db.delete_vault_note(user_id, int(raw_id)):
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Vault note not found."})
+            return
+        self.db.log_security_event(
+            user_id, "vault_note_deleted", self._client_ip(), f"Deleted vault note #{raw_id}"
+        )
+        self._send_json(HTTPStatus.OK, {"message": "Vault note deleted."})
+
 
 def create_server(
     host: str = config.HOST,
@@ -1046,10 +1445,15 @@ def create_server(
     db_path: Path | None = None,
     static_root: Path | None = None,
     quiet: bool = False,
+    global_rate_limit: int = 120,
+    strict_rate_limit: int = 12,
 ) -> ThreadingHTTPServer:
     """Create and configure the multi-threaded Auth HTTP server."""
     httpd = ThreadingHTTPServer((host, port), AuthRequestHandler)
     httpd.db = Database(db_path)  # type: ignore[attr-defined]
     httpd.static_root = static_root or config.BASE_DIR  # type: ignore[attr-defined]
     httpd.quiet = quiet  # type: ignore[attr-defined]
+    httpd.rate_limiter = RateLimiter()  # type: ignore[attr-defined]
+    httpd.global_rate_limit = global_rate_limit  # type: ignore[attr-defined]
+    httpd.strict_rate_limit = strict_rate_limit  # type: ignore[attr-defined]
     return httpd
