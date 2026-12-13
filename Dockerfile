@@ -11,7 +11,8 @@ WORKDIR /app
 RUN useradd --create-home --shell /bin/bash appuser
 
 COPY --chown=appuser:appuser . /app
-RUN mkdir -p /app/data && chown -R appuser:appuser /app/data
+RUN pip install --no-cache-dir -r requirements.txt && \
+    mkdir -p /app/data && chown -R appuser:appuser /app/data
 
 USER appuser
 

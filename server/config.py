@@ -27,11 +27,26 @@ _load_dotenv(BASE_DIR / ".env")
 _CLOUD_PORT = os.environ.get("PORT")
 PORT: int = int(_CLOUD_PORT or os.environ.get("AUTH_PORT", "8000"))
 HOST: str = os.environ.get("AUTH_HOST", "0.0.0.0" if _CLOUD_PORT else "127.0.0.1")
+
+# Optional PostgreSQL connection string (e.g., Neon / Supabase free tier)
+DATABASE_URL: str = os.environ.get("DATABASE_URL", "").strip()
 DB_PATH: Path = Path(os.environ.get("AUTH_DB_PATH", str(BASE_DIR / "data" / "auth.db")))
+
 IS_HTTPS: bool = (
     os.environ.get("AUTH_HTTPS", "false").lower() == "true"
     or os.environ.get("RENDER", "").lower() == "true"
 )
+PUBLIC_BASE_URL: str = (
+    os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    or os.environ.get("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+)
+
+# Optional SMTP email delivery
+SMTP_HOST: str = os.environ.get("SMTP_HOST", "").strip()
+SMTP_PORT: int = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER: str = os.environ.get("SMTP_USER", "").strip()
+SMTP_PASS: str = os.environ.get("SMTP_PASS", "").strip()
+SMTP_FROM: str = os.environ.get("SMTP_FROM", "").strip()
 
 SESSION_TTL_SECONDS: int = int(os.environ.get("SESSION_TTL_SECONDS", str(15 * 60)))
 REMEMBER_SESSION_TTL_SECONDS: int = int(

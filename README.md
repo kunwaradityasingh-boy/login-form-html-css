@@ -30,6 +30,10 @@ A 100% free, zero-dependency, security-hardened full-stack web application combi
 - **Level 7 — Industry CI/CD & Cloud Deployment Readiness:**
   - Single-command CI verifier ([scripts/verify.py](file:///c:/Users/kunwa/login-form-html-css/scripts/verify.py)) + **GitHub Actions CI** ([.github/workflows/ci.yml](file:///c:/Users/kunwa/login-form-html-css/.github/workflows/ci.yml)).
   - Non-root [Dockerfile](file:///c:/Users/kunwa/login-form-html-css/Dockerfile) and free-tier [render.yaml](file:///c:/Users/kunwa/login-form-html-css/render.yaml) blueprint with graceful `SIGTERM` handling.
+- **Level 8 (v2.0) — Cloud PostgreSQL, Scannable 2FA QR & Real SMTP Emails:**
+  - **Dual SQLite + PostgreSQL Persistence (`DATABASE_URL`):** Zero-dependency SQLite locally, automatic `postgresql://` support (Neon / Supabase free tier) in production via [server/db.py](file:///c:/Users/kunwa/login-form-html-css/server/db.py).
+  - **Pure-Python ISO/IEC 18004 2FA QR Code SVG:** Offline Reed-Solomon QR generator ([server/qrcode_svg.py](file:///c:/Users/kunwa/login-form-html-css/server/qrcode_svg.py)) rendered safely via `document.createElementNS` (zero third-party QR APIs, strict CSP).
+  - **Optional SMTP Password Reset Mailer:** Built-in `smtplib` TLS/STARTTLS delivery ([server/mailer.py](file:///c:/Users/kunwa/login-form-html-css/server/mailer.py)) with clean console fallback in local dev.
 
 ---
 
@@ -64,13 +68,16 @@ login-form-html-css/
 │   ├── config.py
 │   ├── db.py
 │   ├── finance.py
+│   ├── mailer.py
+│   ├── qrcode_svg.py
 │   ├── security.py
 │   └── tasks.py
 ├── tests/
 │   ├── test_auth_api.py
 │   ├── test_finance_api.py
 │   ├── test_security_pentest.py
-│   └── test_tasks_api.py
+│   ├── test_tasks_api.py
+│   └── test_v2_features.py
 ├── .dockerignore
 ├── .editorconfig
 ├── .env.example
@@ -81,6 +88,7 @@ login-form-html-css/
 ├── index.html
 ├── README.md
 ├── render.yaml
+├── requirements.txt
 └── vercel.json
 ```
 
@@ -93,16 +101,18 @@ login-form-html-css/
    python app.py
    ```
 2. Open `http://127.0.0.1:8000` in your browser.
-3. Run the complete CI verification suite (syntax, DOM/XSS audit, and all 20 integration & red-team pentest tests):
+3. Run the complete CI verification suite (syntax, DOM/XSS audit, and all automated integration, red-team pentest, & v2.0 tests):
    ```bash
    python scripts/verify.py
    ```
 
 ---
 
-## ☁️ Free Cloud Deployment (Render / Docker)
+## ☁️ Free Cloud Deployment (Render + Neon Postgres + SMTP)
 
-- **Render (Free Tier):** Connect your GitHub repo on [Render](https://render.com) using `render.yaml` (Blueprint) — automatically runs `python scripts/verify.py` on build and `python app.py` with `/api/health` checks. *(Note: Render's free ephemeral filesystem resets local SQLite on redeploy; attach a persistent disk or external DB for long-term cloud persistence.)*
+- **Render (Free Tier):** Connect your GitHub repo on [Render](https://render.com) using `render.yaml` (Blueprint) — automatically installs `requirements.txt`, runs `python scripts/verify.py`, and starts `python app.py` with `/api/health` checks.
+- **Permanent Free Cloud Database (Neon / Supabase PostgreSQL):** Set `DATABASE_URL` in Render Environment Variables to your free `postgresql://...` URI so accounts and FinTech/TaskBoard data never reset on redeploy.
+- **Optional Free SMTP Email Reset:** Set `PUBLIC_BASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` (e.g. Brevo / Gmail App Password) to send real password reset emails.
 - **Docker:**
   ```bash
   docker build -t workspace-os .

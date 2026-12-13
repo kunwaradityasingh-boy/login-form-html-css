@@ -1075,7 +1075,9 @@
                   </button>
 
                   <div id="totp-secret-box" class="secret-box" hidden>
-                    <p class="dash-label">Secret Key (Base32 — enter in Authenticator App)</p>
+                    <p class="dash-label">Scan QR Code (Google / Microsoft Authenticator)</p>
+                    <div id="totp-qr-wrap" class="qr-wrap" aria-label="Authenticator QR Code"></div>
+                    <p class="dash-label">Or enter Secret Key manually (Base32)</p>
                     <code id="totp-secret-code" class="mono secret-code"></code>
                     <p class="dash-label">otpauth URI</p>
                     <code id="totp-uri-code" class="mono secret-uri"></code>

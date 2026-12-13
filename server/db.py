@@ -1,4 +1,4 @@
-"""SQLite persistence layer using parameterized queries exclusively."""
+"""Dual-driver persistence layer supporting local SQLite and cloud PostgreSQL."""
 
 from __future__ import annotations
 
@@ -13,194 +13,281 @@ from pathlib import Path
 from . import config
 from .security import generate_token, hash_password, hash_token, verify_totp_code
 
+_SQLITE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_salt TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    totp_secret TEXT NOT NULL DEFAULT '',
+    totp_pending_secret TEXT NOT NULL DEFAULT '',
+    totp_enabled INTEGER NOT NULL DEFAULT 0,
+    totp_last_step INTEGER NOT NULL DEFAULT -1,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    csrf_token TEXT NOT NULL,
+    remember_me INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    ip_address TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT '',
+    last_seen_at INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+    attempt_key TEXT PRIMARY KEY,
+    failed_count INTEGER NOT NULL DEFAULT 0,
+    locked_until INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS password_resets (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    tx_type TEXT NOT NULL CHECK (tx_type IN ('income', 'expense')),
+    amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+    category TEXT NOT NULL,
+    description TEXT NOT NULL,
+    tx_date TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_transactions_user_date
+ON transactions(user_id, tx_date DESC);
+
+CREATE TABLE IF NOT EXISTS budgets (
+    user_id INTEGER NOT NULL,
+    month TEXT NOT NULL,
+    limit_paise INTEGER NOT NULL CHECK (limit_paise >= 0),
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, month),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS savings_goals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    target_paise INTEGER NOT NULL CHECK (target_paise > 0),
+    saved_paise INTEGER NOT NULL DEFAULT 0 CHECK (saved_paise >= 0),
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS recurring_bills (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL,
+    amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+    due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+    last_logged_month TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL CHECK (status IN ('todo', 'in_progress', 'done')),
+    priority TEXT NOT NULL CHECK (priority IN ('low', 'medium', 'high', 'critical')),
+    issue_type TEXT NOT NULL CHECK (issue_type IN ('task', 'bug', 'feature')),
+    due_date TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_tasks_user_status
+ON tasks(user_id, status);
+
+CREATE TABLE IF NOT EXISTS task_activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    task_id INTEGER,
+    action TEXT NOT NULL,
+    details TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS mfa_challenges (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    remember_me INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS recovery_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    code_hash TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS security_audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    ip_address TEXT NOT NULL DEFAULT '',
+    details TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS vault_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    ciphertext_b64 TEXT NOT NULL,
+    iv_b64 TEXT NOT NULL,
+    salt_b64 TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+"""
+
+_POSTGRES_SCHEMA = (
+    _SQLITE_SCHEMA.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+    .replace(" COLLATE NOCASE", "")
+    + """
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (LOWER(username));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email));
+"""
+)
+
+
+class _CompatConn:
+    """Normalizes placeholder syntax (? -> %s) and RETURNING id across SQLite & Postgres."""
+
+    def __init__(self, raw_conn, is_postgres: bool) -> None:
+        self._conn = raw_conn
+        self.is_postgres = is_postgres
+
+    def _adapt_sql(self, sql: str) -> str:
+        return sql.replace("?", "%s") if self.is_postgres else sql
+
+    def execute(self, sql: str, params: tuple | list = ()):
+        return self._conn.execute(self._adapt_sql(sql), params)
+
+    def executemany(self, sql: str, seq) -> None:
+        adapted = self._adapt_sql(sql)
+        if self.is_postgres:
+            with self._conn.cursor() as cur:
+                cur.executemany(adapted, seq)
+        else:
+            self._conn.executemany(adapted, seq)
+
+    def executescript(self, script: str) -> None:
+        if not self.is_postgres:
+            self._conn.executescript(script)
+            return
+        for stmt in script.split(";"):
+            cleaned = stmt.strip()
+            if cleaned:
+                self._conn.execute(cleaned)
+
+    def insert_id(self, sql: str, params: tuple = ()) -> int:
+        if self.is_postgres:
+            cleaned = sql.strip().rstrip(";") + " RETURNING id;"
+            row = self.execute(cleaned, params).fetchone()
+            return int(row["id"])
+        cur = self.execute(sql, params)
+        return int(cur.lastrowid)
+
 
 class Database:
-    """Encapsulates SQLite auth storage for users, sessions, rate limits, and resets."""
+    """Encapsulates SQLite / PostgreSQL auth, FinTech, TaskBoard, and Security storage."""
 
-    def __init__(self, db_path: Path | None = None) -> None:
+    def __init__(
+        self, db_path: Path | None = None, database_url: str | None = None
+    ) -> None:
+        explicit_url = (
+            database_url
+            if database_url is not None
+            else ("" if db_path is not None else config.DATABASE_URL)
+        ).strip()
+        self.database_url = explicit_url
+        self.is_postgres = explicit_url.startswith(("postgres://", "postgresql://"))
         self.db_path = Path(db_path or config.DB_PATH)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.is_postgres:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
         self._seed_demo_user()
 
+    @property
+    def backend_name(self) -> str:
+        return "postgresql" if self.is_postgres else "sqlite"
+
     @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self.db_path, timeout=10)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON;")
+    def _connect(self) -> Iterator[_CompatConn]:
+        if self.is_postgres:
+            import psycopg  # type: ignore[import-not-found]
+            from psycopg.rows import dict_row  # type: ignore[import-not-found]
+
+            raw = psycopg.connect(self.database_url, row_factory=dict_row, connect_timeout=10)
+            wrapped = _CompatConn(raw, is_postgres=True)
+            try:
+                yield wrapped
+                raw.commit()
+            except Exception:
+                raw.rollback()
+                raise
+            finally:
+                raw.close()
+            return
+
+        raw_sqlite = sqlite3.connect(self.db_path, timeout=10)
+        raw_sqlite.row_factory = sqlite3.Row
+        raw_sqlite.execute("PRAGMA foreign_keys = ON;")
+        wrapped = _CompatConn(raw_sqlite, is_postgres=False)
         try:
-            yield conn
-            conn.commit()
+            yield wrapped
+            raw_sqlite.commit()
         except Exception:
-            conn.rollback()
+            raw_sqlite.rollback()
             raise
         finally:
-            conn.close()
+            raw_sqlite.close()
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                    password_salt TEXT NOT NULL,
-                    password_hash TEXT NOT NULL,
-                    created_at INTEGER NOT NULL
-                );
+            conn.executescript(_POSTGRES_SCHEMA if self.is_postgres else _SQLITE_SCHEMA)
+            if not self.is_postgres:
+                self._ensure_sqlite_column(conn, "users", "totp_secret", "TEXT NOT NULL DEFAULT ''")
+                self._ensure_sqlite_column(conn, "users", "totp_pending_secret", "TEXT NOT NULL DEFAULT ''")
+                self._ensure_sqlite_column(conn, "users", "totp_enabled", "INTEGER NOT NULL DEFAULT 0")
+                self._ensure_sqlite_column(conn, "users", "totp_last_step", "INTEGER NOT NULL DEFAULT -1")
+                self._ensure_sqlite_column(conn, "sessions", "session_id", "TEXT NOT NULL DEFAULT ''")
+                self._ensure_sqlite_column(conn, "sessions", "ip_address", "TEXT NOT NULL DEFAULT ''")
+                self._ensure_sqlite_column(conn, "sessions", "user_agent", "TEXT NOT NULL DEFAULT ''")
+                self._ensure_sqlite_column(conn, "sessions", "last_seen_at", "INTEGER NOT NULL DEFAULT 0")
 
-                CREATE TABLE IF NOT EXISTS sessions (
-                    token_hash TEXT PRIMARY KEY,
-                    user_id INTEGER NOT NULL,
-                    csrf_token TEXT NOT NULL,
-                    remember_me INTEGER NOT NULL DEFAULT 0,
-                    expires_at INTEGER NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS login_attempts (
-                    attempt_key TEXT PRIMARY KEY,
-                    failed_count INTEGER NOT NULL DEFAULT 0,
-                    locked_until INTEGER NOT NULL DEFAULT 0,
-                    updated_at INTEGER NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS password_resets (
-                    token_hash TEXT PRIMARY KEY,
-                    user_id INTEGER NOT NULL,
-                    expires_at INTEGER NOT NULL,
-                    used INTEGER NOT NULL DEFAULT 0,
-                    created_at INTEGER NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS transactions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    tx_type TEXT NOT NULL CHECK (tx_type IN ('income', 'expense')),
-                    amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
-                    category TEXT NOT NULL,
-                    description TEXT NOT NULL,
-                    tx_date TEXT NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_transactions_user_date
-                ON transactions(user_id, tx_date DESC);
-
-                CREATE TABLE IF NOT EXISTS budgets (
-                    user_id INTEGER NOT NULL,
-                    month TEXT NOT NULL,
-                    limit_paise INTEGER NOT NULL CHECK (limit_paise >= 0),
-                    updated_at INTEGER NOT NULL,
-                    PRIMARY KEY (user_id, month),
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS savings_goals (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    title TEXT NOT NULL,
-                    target_paise INTEGER NOT NULL CHECK (target_paise > 0),
-                    saved_paise INTEGER NOT NULL DEFAULT 0 CHECK (saved_paise >= 0),
-                    created_at INTEGER NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS recurring_bills (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    title TEXT NOT NULL,
-                    category TEXT NOT NULL,
-                    amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
-                    due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
-                    last_logged_month TEXT NOT NULL DEFAULT '',
-                    created_at INTEGER NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS tasks (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    title TEXT NOT NULL,
-                    description TEXT NOT NULL DEFAULT '',
-                    status TEXT NOT NULL CHECK (status IN ('todo', 'in_progress', 'done')),
-                    priority TEXT NOT NULL CHECK (priority IN ('low', 'medium', 'high', 'critical')),
-                    issue_type TEXT NOT NULL CHECK (issue_type IN ('task', 'bug', 'feature')),
-                    due_date TEXT NOT NULL DEFAULT '',
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_tasks_user_status
-                ON tasks(user_id, status);
-
-                CREATE TABLE IF NOT EXISTS task_activity (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    task_id INTEGER,
-                    action TEXT NOT NULL,
-                    details TEXT NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS mfa_challenges (
-                    token_hash TEXT PRIMARY KEY,
-                    user_id INTEGER NOT NULL,
-                    remember_me INTEGER NOT NULL DEFAULT 0,
-                    expires_at INTEGER NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS recovery_codes (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    code_hash TEXT NOT NULL,
-                    used INTEGER NOT NULL DEFAULT 0,
-                    created_at INTEGER NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS security_audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    event_type TEXT NOT NULL,
-                    ip_address TEXT NOT NULL DEFAULT '',
-                    details TEXT NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS vault_notes (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    title TEXT NOT NULL,
-                    ciphertext_b64 TEXT NOT NULL,
-                    iv_b64 TEXT NOT NULL,
-                    salt_b64 TEXT NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                );
-                """
-            )
-            self._ensure_column(conn, "users", "totp_secret", "TEXT NOT NULL DEFAULT ''")
-            self._ensure_column(conn, "users", "totp_pending_secret", "TEXT NOT NULL DEFAULT ''")
-            self._ensure_column(conn, "users", "totp_enabled", "INTEGER NOT NULL DEFAULT 0")
-            self._ensure_column(conn, "users", "totp_last_step", "INTEGER NOT NULL DEFAULT -1")
-
-            self._ensure_column(conn, "sessions", "session_id", "TEXT NOT NULL DEFAULT ''")
-            self._ensure_column(conn, "sessions", "ip_address", "TEXT NOT NULL DEFAULT ''")
-            self._ensure_column(conn, "sessions", "user_agent", "TEXT NOT NULL DEFAULT ''")
-            self._ensure_column(conn, "sessions", "last_seen_at", "INTEGER NOT NULL DEFAULT 0")
-
-    def _ensure_column(
-        self, conn: sqlite3.Connection, table: str, column: str, definition: str
+    def _ensure_sqlite_column(
+        self, conn: _CompatConn, table: str, column: str, definition: str
     ) -> None:
         cols = {
             row["name"]
@@ -212,22 +299,22 @@ class Database:
     def _seed_demo_user(self) -> None:
         with self._connect() as conn:
             existing = conn.execute(
-                "SELECT id FROM users WHERE email = ?;", ("demo@example.com",)
+                "SELECT id FROM users WHERE LOWER(email) = ?;", ("demo@example.com",)
             ).fetchone()
             now = int(time.time())
             if existing:
                 demo_id = int(existing["id"])
                 self._seed_demo_tasks_if_empty(conn, demo_id, now)
                 return
+
             salt_hex, hash_hex = hash_password("Demo@1234")
-            cursor = conn.execute(
+            demo_id = conn.insert_id(
                 """
                 INSERT INTO users (username, email, password_salt, password_hash, created_at)
                 VALUES (?, ?, ?, ?, ?);
                 """,
                 ("demo_user", "demo@example.com", salt_hex, hash_hex, now),
             )
-            demo_id = int(cursor.lastrowid)
             month_prefix = date.today().strftime("%Y-%m")
             conn.execute(
                 """
@@ -272,14 +359,18 @@ class Database:
             self._seed_demo_tasks_if_empty(conn, demo_id, now)
 
     def _seed_demo_tasks_if_empty(
-        self, conn: sqlite3.Connection, demo_id: int, now: int
+        self, conn: _CompatConn, demo_id: int, now: int
     ) -> None:
-        task_count = conn.execute(
-            "SELECT COUNT(*) FROM tasks WHERE user_id = ?;", (demo_id,)
-        ).fetchone()[0]
-        act_count = conn.execute(
-            "SELECT COUNT(*) FROM task_activity WHERE user_id = ?;", (demo_id,)
-        ).fetchone()[0]
+        task_count = int(
+            conn.execute(
+                "SELECT COUNT(*) AS cnt FROM tasks WHERE user_id = ?;", (demo_id,)
+            ).fetchone()["cnt"]
+        )
+        act_count = int(
+            conn.execute(
+                "SELECT COUNT(*) AS cnt FROM task_activity WHERE user_id = ?;", (demo_id,)
+            ).fetchone()["cnt"]
+        )
         if task_count > 0 or act_count > 0:
             return
 
@@ -290,7 +381,7 @@ class Database:
             ("Launch FinTrack Pro dashboard", "6-month chart, goals, and bills live.", "done", "medium", "task", due_iso),
         ]
         for title, desc, status, prio, itype, due in starter_tasks:
-            cur = conn.execute(
+            task_id = conn.insert_id(
                 """
                 INSERT INTO tasks (user_id, title, description, status, priority, issue_type, due_date, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
@@ -302,7 +393,7 @@ class Database:
                 INSERT INTO task_activity (user_id, task_id, action, details, created_at)
                 VALUES (?, ?, 'created', ?, ?);
                 """,
-                (demo_id, int(cur.lastrowid), f"Created {itype}: {title}", now),
+                (demo_id, task_id, f"Created {itype}: {title}", now),
             )
 
     def create_user(self, username: str, email: str, password: str) -> int | None:
@@ -311,18 +402,19 @@ class Database:
         now = int(time.time())
         try:
             with self._connect() as conn:
-                cursor = conn.execute(
+                return conn.insert_id(
                     """
                     INSERT INTO users (username, email, password_salt, password_hash, created_at)
                     VALUES (?, ?, ?, ?, ?);
                     """,
                     (username.strip(), email.strip().lower(), salt_hex, hash_hex, now),
                 )
-                return int(cursor.lastrowid)
-        except sqlite3.IntegrityError:
-            return None
+        except Exception as exc:
+            if type(exc).__name__ in ("IntegrityError", "UniqueViolation"):
+                return None
+            raise
 
-    def find_user_by_identifier(self, identifier: str) -> sqlite3.Row | None:
+    def find_user_by_identifier(self, identifier: str):
         normalized = identifier.strip().lower()
         with self._connect() as conn:
             return conn.execute(
@@ -330,7 +422,7 @@ class Database:
                 SELECT id, username, email, password_salt, password_hash,
                        totp_enabled, totp_secret, totp_last_step
                 FROM users
-                WHERE email = ? OR username = ?;
+                WHERE LOWER(email) = ? OR LOWER(username) = ?;
                 """,
                 (normalized, normalized),
             ).fetchone()
@@ -354,10 +446,7 @@ class Database:
         expires_at = now + ttl
 
         with self._connect() as conn:
-            conn.execute(
-                "DELETE FROM sessions WHERE expires_at <= ?;",
-                (now,),
-            )
+            conn.execute("DELETE FROM sessions WHERE expires_at <= ?;", (now,))
             conn.execute(
                 """
                 INSERT INTO sessions (
@@ -388,7 +477,7 @@ class Database:
             "ttl_seconds": ttl,
         }
 
-    def get_session(self, raw_token: str) -> sqlite3.Row | None:
+    def get_session(self, raw_token: str):
         if not raw_token:
             return None
         now = int(time.time())
@@ -445,7 +534,6 @@ class Database:
             return max(0, remaining)
 
     def record_failed_login(self, attempt_key: str) -> int:
-        """Increment failed count and return lockout seconds remaining if triggered."""
         now = int(time.time())
         with self._connect() as conn:
             row = conn.execute(
@@ -494,7 +582,7 @@ class Database:
         now = int(time.time())
         with self._connect() as conn:
             user = conn.execute(
-                "SELECT id FROM users WHERE email = ?;",
+                "SELECT id FROM users WHERE LOWER(email) = ?;",
                 (normalized,),
             ).fetchone()
             if not user:
@@ -542,7 +630,6 @@ class Database:
                 "UPDATE password_resets SET used = 1 WHERE token_hash = ?;",
                 (token_digest,),
             )
-            # Invalidate all active sessions after password reset
             conn.execute("DELETE FROM sessions WHERE user_id = ?;", (user_id,))
             return True
 
@@ -560,14 +647,13 @@ class Database:
         now = int(time.time())
         clean_desc = description.strip()
         with self._connect() as conn:
-            cursor = conn.execute(
+            tx_id = conn.insert_id(
                 """
                 INSERT INTO transactions (user_id, tx_type, amount_paise, category, description, tx_date, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?);
                 """,
                 (user_id, tx_type, amount_paise, category, clean_desc, tx_date, now),
             )
-            tx_id = int(cursor.lastrowid)
         return {
             "id": tx_id,
             "tx_type": tx_type,
@@ -578,7 +664,6 @@ class Database:
         }
 
     def delete_transaction(self, user_id: int, tx_id: int) -> bool:
-        """Delete a transaction only if it belongs to user_id (IDOR prevention)."""
         with self._connect() as conn:
             cursor = conn.execute(
                 "DELETE FROM transactions WHERE id = ? AND user_id = ?;",
@@ -699,7 +784,6 @@ class Database:
         description: str,
         tx_date: str,
     ) -> dict[str, object] | None:
-        """Update a transaction only if owned by user_id (IDOR prevention)."""
         clean_desc = description.strip()
         with self._connect() as conn:
             cursor = conn.execute(
@@ -816,14 +900,13 @@ class Database:
         now = int(time.time())
         clean_title = title.strip()
         with self._connect() as conn:
-            cursor = conn.execute(
+            goal_id = conn.insert_id(
                 """
                 INSERT INTO savings_goals (user_id, title, target_paise, saved_paise, created_at)
                 VALUES (?, ?, ?, ?, ?);
                 """,
                 (user_id, clean_title, target_paise, saved_paise, now),
             )
-            goal_id = int(cursor.lastrowid)
         return {
             "id": goal_id,
             "title": clean_title,
@@ -902,14 +985,13 @@ class Database:
         now = int(time.time())
         clean_title = title.strip()
         with self._connect() as conn:
-            cursor = conn.execute(
+            bill_id = conn.insert_id(
                 """
                 INSERT INTO recurring_bills (user_id, title, category, amount_paise, due_day, last_logged_month, created_at)
                 VALUES (?, ?, ?, ?, ?, '', ?);
                 """,
                 (user_id, clean_title, category, amount_paise, due_day, now),
             )
-            bill_id = int(cursor.lastrowid)
         return {
             "id": bill_id,
             "title": clean_title,
@@ -939,7 +1021,7 @@ class Database:
 
             day = min(int(bill["due_day"]), max_day)
             tx_date = f"{month}-{day:02d}"
-            cursor = conn.execute(
+            tx_id = conn.insert_id(
                 """
                 INSERT INTO transactions (user_id, tx_type, amount_paise, category, description, tx_date, created_at)
                 VALUES (?, 'expense', ?, ?, ?, ?, ?);
@@ -958,7 +1040,7 @@ class Database:
                 (month, bill_id, user_id),
             )
             return {
-                "id": int(cursor.lastrowid),
+                "id": tx_id,
                 "tx_type": "expense",
                 "amount_paise": int(bill["amount_paise"]),
                 "category": str(bill["category"]),
@@ -1002,7 +1084,7 @@ class Database:
 
     # ---- TaskBoard (Mini-Jira) Methods (Strictly User-Scoped) ----
 
-    def _row_to_task(self, r: sqlite3.Row) -> dict[str, object]:
+    def _row_to_task(self, r) -> dict[str, object]:
         return {
             "id": int(r["id"]),
             "title": str(r["title"]),
@@ -1085,14 +1167,13 @@ class Database:
     ) -> dict[str, object]:
         now = int(time.time())
         with self._connect() as conn:
-            cur = conn.execute(
+            task_id = conn.insert_id(
                 """
                 INSERT INTO tasks (user_id, title, description, status, priority, issue_type, due_date, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 (user_id, title, description, status, priority, issue_type, due_date, now, now),
             )
-            task_id = int(cur.lastrowid)
             conn.execute(
                 """
                 INSERT INTO task_activity (user_id, task_id, action, details, created_at)
@@ -1215,7 +1296,7 @@ class Database:
     def create_mfa_challenge(self, user_id: int, remember_me: bool) -> str:
         raw_token = generate_token(32)
         now = int(time.time())
-        expires_at = now + 300  # 5-minute MFA challenge window
+        expires_at = now + 300
         with self._connect() as conn:
             conn.execute("DELETE FROM mfa_challenges WHERE expires_at <= ?;", (now,))
             conn.execute(
@@ -1227,7 +1308,7 @@ class Database:
             )
         return raw_token
 
-    def peek_mfa_challenge(self, raw_token: str) -> sqlite3.Row | None:
+    def peek_mfa_challenge(self, raw_token: str):
         if not raw_token:
             return None
         now = int(time.time())
@@ -1264,7 +1345,7 @@ class Database:
                 (secret_b32, user_id),
             )
 
-    def get_user_totp_state(self, user_id: int) -> sqlite3.Row | None:
+    def get_user_totp_state(self, user_id: int):
         with self._connect() as conn:
             return conn.execute(
                 """
@@ -1315,10 +1396,6 @@ class Database:
             conn.execute("DELETE FROM recovery_codes WHERE user_id = ?;", (user_id,))
 
     def verify_second_factor(self, user_id: int, code_or_recovery: str) -> str | None:
-        """Verify 6-digit TOTP (anti-replay) or single-use recovery code.
-
-        Returns 'totp' or 'recovery' on success, else None.
-        """
         cleaned = code_or_recovery.strip()
         if not cleaned:
             return None
@@ -1343,7 +1420,6 @@ class Database:
                 )
                 return "totp"
 
-            # Check single-use backup recovery code
             normalized_code = cleaned.upper()
             code_digest = hash_token(normalized_code)
             row = conn.execute(
@@ -1411,14 +1487,13 @@ class Database:
         now = int(time.time())
         clean_title = title.strip()
         with self._connect() as conn:
-            cur = conn.execute(
+            note_id = conn.insert_id(
                 """
                 INSERT INTO vault_notes (user_id, title, ciphertext_b64, iv_b64, salt_b64, created_at)
                 VALUES (?, ?, ?, ?, ?, ?);
                 """,
                 (user_id, clean_title, ciphertext_b64, iv_b64, salt_b64, now),
             )
-            note_id = int(cur.lastrowid)
         return {
             "id": note_id,
             "title": clean_title,
@@ -1448,9 +1523,9 @@ class Database:
 
             codes_left = int(
                 conn.execute(
-                    "SELECT COUNT(*) FROM recovery_codes WHERE user_id = ? AND used = 0;",
+                    "SELECT COUNT(*) AS cnt FROM recovery_codes WHERE user_id = ? AND used = 0;",
                     (user_id,),
-                ).fetchone()[0]
+                ).fetchone()["cnt"]
             )
 
             session_rows = conn.execute(
@@ -1476,8 +1551,8 @@ class Database:
 
             vault_count = int(
                 conn.execute(
-                    "SELECT COUNT(*) FROM vault_notes WHERE user_id = ?;", (user_id,)
-                ).fetchone()[0]
+                    "SELECT COUNT(*) AS cnt FROM vault_notes WHERE user_id = ?;", (user_id,)
+                ).fetchone()["cnt"]
             )
 
         sessions = [
@@ -1504,8 +1579,7 @@ class Database:
             for a in audit_rows
         ]
 
-        # Dynamic security posture score (out of 100)
-        score = 45  # Base: scrypt + HttpOnly + CSRF + rate limiter + CSP
+        score = 45
         if totp_enabled:
             score += 35
         if codes_left > 0:
@@ -1517,6 +1591,7 @@ class Database:
             "totp_enabled": totp_enabled,
             "recovery_codes_remaining": codes_left,
             "security_score": min(100, score),
+            "db_backend": self.backend_name,
             "sessions": sessions,
             "audit_logs": audit_logs,
             "vault_notes": self.list_vault_notes(user_id),

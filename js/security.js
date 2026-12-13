@@ -10,6 +10,7 @@
   const totpSetupPanel = document.getElementById("totp-setup-panel");
   const totpStartBtn = document.getElementById("totp-start-btn");
   const totpSecretBox = document.getElementById("totp-secret-box");
+  const totpQrWrap = document.getElementById("totp-qr-wrap");
   const totpSecretCode = document.getElementById("totp-secret-code");
   const totpUriCode = document.getElementById("totp-uri-code");
   const totpEnableForm = document.getElementById("totp-enable-form");
@@ -316,6 +317,47 @@
     renderVaultNotes(data.vault_notes || []);
   }
 
+  function renderQrSvg(matrix) {
+    if (!totpQrWrap) return;
+    totpQrWrap.replaceChildren();
+    if (!Array.isArray(matrix) || !matrix.length) return;
+
+    const svgNs = "http://www.w3.org/2000/svg";
+    const quiet = 4;
+    const size = matrix.length + quiet * 2;
+    const svg = document.createElementNS(svgNs, "svg");
+    svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+    svg.setAttribute("width", "180");
+    svg.setAttribute("height", "180");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Authenticator 2FA QR Code");
+
+    const bg = document.createElementNS(svgNs, "rect");
+    bg.setAttribute("x", "0");
+    bg.setAttribute("y", "0");
+    bg.setAttribute("width", String(size));
+    bg.setAttribute("height", String(size));
+    bg.setAttribute("fill", "#ffffff");
+    svg.appendChild(bg);
+
+    for (let r = 0; r < matrix.length; r += 1) {
+      const row = matrix[r];
+      for (let c = 0; c < row.length; c += 1) {
+        if (row[c]) {
+          const rect = document.createElementNS(svgNs, "rect");
+          rect.setAttribute("x", String(c + quiet));
+          rect.setAttribute("y", String(r + quiet));
+          rect.setAttribute("width", "1");
+          rect.setAttribute("height", "1");
+          rect.setAttribute("fill", "#101828");
+          svg.appendChild(rect);
+        }
+      }
+    }
+
+    totpQrWrap.appendChild(svg);
+  }
+
   async function handleStartTotp() {
     clearStatus();
     const { ok, data } = await window.AuthApi.request("/api/security/totp/setup", {
@@ -327,6 +369,7 @@
       return;
     }
 
+    renderQrSvg(data.qrMatrix);
     totpSecretCode.textContent = data.secret;
     totpUriCode.textContent = data.otpauthUri;
     totpSecretBox.hidden = false;
@@ -349,6 +392,7 @@
     }
 
     totpSecretBox.hidden = true;
+    if (totpQrWrap) totpQrWrap.replaceChildren();
     totpEnableForm.reset();
     recoveryCodesGrid.replaceChildren();
     (data.recoveryCodes || []).forEach((rc) => {
@@ -533,6 +577,7 @@
       vaultTitle.value = "";
       vaultSecret.value = "";
       totpSecretBox.hidden = true;
+      if (totpQrWrap) totpQrWrap.replaceChildren();
       recoveryCodesBox.hidden = true;
       sessionsList.replaceChildren();
       auditList.replaceChildren();

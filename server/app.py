@@ -24,6 +24,8 @@ from .finance import (
     validate_month,
     validate_tx_date,
 )
+from .mailer import send_password_reset_email
+from .qrcode_svg import generate_qr_matrix
 from .security import (
     RateLimiter,
     build_otpauth_uri,
@@ -723,9 +725,20 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             return
 
         raw_token = self.db.create_password_reset(email)
-        if raw_token and not getattr(self.server, "quiet", False):
-            print(
-                f"\n[DEV RESET LINK] http://{config.HOST}:{config.PORT}/?reset_token={raw_token}\n"
+        if raw_token:
+            base_url = (
+                config.PUBLIC_BASE_URL
+                or (
+                    f"https://{self.headers.get('Host')}"
+                    if getattr(self.server, "is_https", config.IS_HTTPS) and self.headers.get("Host")
+                    else f"http://{config.HOST}:{config.PORT}"
+                )
+            )
+            reset_url = f"{base_url}/?reset_token={raw_token}"
+            send_password_reset_email(
+                email.strip().lower(),
+                reset_url,
+                quiet=bool(getattr(self.server, "quiet", False)),
             )
 
         self._send_json(
@@ -1277,7 +1290,8 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             {
                 "secret": secret,
                 "otpauthUri": otpauth_uri,
-                "message": "Add this secret to your authenticator app, then verify with a 6-digit code.",
+                "qrMatrix": generate_qr_matrix(otpauth_uri),
+                "message": "Scan the QR code or enter this secret in your authenticator app, then verify with a 6-digit code.",
             },
         )
 

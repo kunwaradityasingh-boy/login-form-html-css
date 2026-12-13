@@ -1,0 +1,3 @@
+# Required only when DATABASE_URL is set to a PostgreSQL database (e.g. Neon/Supabase).
+# Local SQLite mode works with zero external packages.
+psycopg[binary]>=3.2,<4.0
