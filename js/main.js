@@ -329,6 +329,13 @@
       body: body !== null ? JSON.stringify(body) : undefined,
     });
 
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      throw new Error(
+        "Backend server not detected on this port. Run `python app.py` and open http://127.0.0.1:8000"
+      );
+    }
+
     const data = await response.json().catch(() => ({}));
     return { ok: response.ok, status: response.status, data };
   }
@@ -658,8 +665,10 @@
         csrfToken = data.csrfToken || "";
         renderSession(data.user, data.session);
       }
-    } catch {
-      // Leave user on login view when unauthenticated.
+    } catch (err) {
+      if (err && err.message && err.message.includes("Backend server not detected")) {
+        showStatus(err.message, "error");
+      }
     }
   }
 
