@@ -1,50 +1,38 @@
-# 🔐 FinTrack — Secure Auth + Expense & Budget Tracker
+# 🛡️ Workspace OS — FinTrack, TaskBoard & Security Center
 
-A 100% free, zero-dependency, security-hardened full-stack web application built with **HTML5 / CSS3 / Vanilla JS** and a **Python + SQLite** backend.
+[![Workspace OS CI](https://github.com/kunwaradityasingh-boy/login-form-html-css/actions/workflows/ci.yml/badge.svg)](https://github.com/kunwaradityasingh-boy/login-form-html-css/actions/workflows/ci.yml)
 
----
-
-## ✨ Implemented Levels
-
-### Level 1 — Hardened Auth Frontend
-- Multi-view Auth flow (Login, Register, Forgot Password, Set New Password via `?reset_token=...`).
-- Zero external icon CDN (inline SVGs), strict Content Security Policy (CSP), `maxlength` bounds, Caps Lock warning, password strength meter, and accessible `role="alert"` inline validation.
-
-### Level 2 — Free Real Backend Authentication (Python + SQLite)
-- Salted **`scrypt`** password hashing (`hashlib.scrypt`) + constant-time verification (`hmac.compare_digest`).
-- Parameterized SQLite queries storing SHA-256 hashes of session & password-reset tokens.
-- **`HttpOnly; SameSite=Lax`** session cookies + **`X-CSRF-Token`** verification.
-- Server-side 5-attempt brute-force lockout (`429 Too Many Requests`).
-
-### Level 3 & 4 — FinTech Pro: Smart Expense & Budget Tracker (`FinTrack`)
-- **Integer Minor-Unit Precision:** All monetary values stored in integer paise (`amount_paise`) using `Decimal` parsing to prevent floating-point rounding bugs.
-- **Strict Tenant Isolation (IDOR Prevention):** Every transaction, summary, budget, savings goal, recurring bill, and CSV import/export query is scoped strictly by the authenticated `user_id`.
-- **Interactive Analytics & Tools:**
-  - Monthly Income / Expense / Net Balance / **Savings Rate** KPI cards.
-  - Monthly Budget limit progress bar (75% warning and 100% over-budget alerts).
-  - **6-Month Income vs Expense SVG Bar Chart** + Category Spending breakdown.
-  - **Edit Transaction** (`PUT /api/finance/transactions/<id>`), Search & Filter Ledger, **Savings Goals** (`+ ₹500` quick contribute), and **Recurring Bills** (1-click bill logging).
-  - **CSV Export & Bulk CSV Import** (formula-injection protected, 200-row cap) + **Printable Monthly PDF Report** (`@media print`).
-
-### Level 5 — SaaS Productivity: `TaskBoard` (Mini-Jira / Task & Bug Tracker)
-- **Workspace Switcher:** Seamless switching between `FinTrack`, `TaskBoard`, and `Security` inside the same authenticated session.
-- **3-Column Kanban Board:** `To Do` → `In Progress` → `Done` with quick-move actions, issue types (`task`, `bug`, `feature`), priority badges (`low`, `medium`, `high`, `critical`), due dates, and search/filter controls.
-- **Activity Audit Log:** Automatic chronological audit trail (`created`, `moved`, `updated`, `deleted`) strictly isolated per user.
-
-### Level 6 — Cybersecurity Center, Hardened Gateway & Editorial SaaS UI
-- **Red-Team Hardened API Gateway:** Sliding-window global & per-endpoint `RateLimiter` (`429` + `Retry-After`), `Origin`/`Host` validation, strict `application/json` `Content-Type` enforcement (`415`), and `COOP`/`CORP` security headers.
-- **RFC 6238 Two-Factor Authentication (TOTP):** Authenticator app 2FA with anti-replay (`totp_last_step`), two-stage login challenge, and single-use SHA-256 hashed backup recovery codes.
-- **Active Device Sessions & Security Audit Log:** View active sessions by IP/User-Agent, revoke individual or all other devices, and inspect live security posture score.
-- **Zero-Knowledge Encrypted Vault:** Client-side `PBKDF2-SHA256` + `AES-256-GCM` note encryption via Web Crypto API before storing ciphertext in SQLite.
-- **Human-Crafted SaaS UI:** Split-screen Auth layout + Sidebar Navigation App Shell (`FinTrack` | `TaskBoard` | `Security`).
+A 100% free, zero-dependency, security-hardened full-stack web application combining **FinTech Expense & Budget Analytics (`FinTrack`)**, **Kanban Issue Tracking (`TaskBoard`)**, and a **Zero-Knowledge Cybersecurity Center (`Security`)** behind a production-grade authentication engine.
 
 ---
 
-## 🧪 Pre-Seeded Demo Account
+## ✨ Architecture & Completed Levels
+
+- **Level 1 & 2 — Hardened Auth & Python/SQLite Backend:**
+  - Salted `scrypt` password hashing (`hashlib.scrypt`) + constant-time verification (`hmac.compare_digest`).
+  - `HttpOnly; SameSite=Lax` session cookies, SHA-256 hashed DB tokens, `X-CSRF-Token` validation, and parameterized SQLite queries.
+  - Server-side brute-force lockout (`429`) and password reset flow that invalidates old sessions.
+- **Level 3 & 4 — `FinTrack` (FinTech Expense & Budget Tracker):**
+  - Exact integer minor-unit (`amount_paise`) math via `Decimal` (zero float rounding bugs).
+  - Add / Edit / Delete transactions, Monthly Budget progress bar, **6-Month Cashflow SVG Chart**, Category breakdown, **Savings Goals** (`+ ₹500`), **Savings Rate %**, **Recurring Bills**, formula-injection-safe **CSV Export / Bulk Import**, and **Printable PDF Report** (`@media print`).
+- **Level 5 — `TaskBoard` (Mini-Jira Productivity Workspace):**
+  - 3-column Kanban board (`To Do` → `In Progress` → `Done`) with issue types (`task`, `bug`, `feature`), priority badges, search/filters, and automatic **Activity Audit Log**.
+- **Level 6 — Cybersecurity Center, Red-Team Hardening & Editorial SaaS UI:**
+  - Global & strict endpoint sliding-window `RateLimiter` (`429` + `Retry-After`), `Origin`/`Host` & `Content-Type: application/json` CSRF enforcement (`403`/`415`), and `COOP`/`CORP`/CSP headers.
+  - **RFC 6238 Two-Factor Authentication (TOTP)** with anti-replay (`totp_last_step`), two-stage login challenge, and single-use SHA-256 backup recovery codes.
+  - **Active Device Sessions** (IP/User-Agent tracking + revoke), **Security Posture Score**, **Security Audit Log**, and **Zero-Knowledge Client-Side `AES-256-GCM` Encrypted Vault**.
+  - Split-screen Auth & Sidebar App Shell UI (`Inter` + `JetBrains Mono` tabular numbers).
+- **Level 7 — Industry CI/CD & Cloud Deployment Readiness:**
+  - Single-command CI verifier ([scripts/verify.py](file:///c:/Users/kunwa/login-form-html-css/scripts/verify.py)) + **GitHub Actions CI** ([.github/workflows/ci.yml](file:///c:/Users/kunwa/login-form-html-css/.github/workflows/ci.yml)).
+  - Non-root [Dockerfile](file:///c:/Users/kunwa/login-form-html-css/Dockerfile) and free-tier [render.yaml](file:///c:/Users/kunwa/login-form-html-css/render.yaml) blueprint with graceful `SIGTERM` handling.
+
+---
+
+## 🧪 Demo Credentials
 
 - **Email:** `demo@example.com`
 - **Password:** `Demo@1234`
-- Pre-loaded with sample monthly transactions and a budget so you can explore the dashboard immediately, or register your own private account.
+- Pre-loaded with sample FinTech data and starter Kanban tasks, or register your own private account.
 
 ---
 
@@ -52,6 +40,8 @@ A 100% free, zero-dependency, security-hardened full-stack web application built
 
 ```text
 login-form-html-css/
+├── .github/workflows/
+│   └── ci.yml
 ├── assets/
 │   └── image.jpg
 ├── css/
@@ -61,6 +51,8 @@ login-form-html-css/
 │   ├── main.js
 │   ├── security.js
 │   └── taskboard.js
+├── scripts/
+│   └── verify.py
 ├── server/
 │   ├── __init__.py
 │   ├── app.py
@@ -74,29 +66,43 @@ login-form-html-css/
 │   ├── test_finance_api.py
 │   ├── test_security_pentest.py
 │   └── test_tasks_api.py
+├── .dockerignore
 ├── .editorconfig
 ├── .env.example
 ├── .gitignore
 ├── _headers
 ├── app.py
+├── Dockerfile
 ├── index.html
 ├── README.md
+├── render.yaml
 └── vercel.json
 ```
 
 ---
 
-## 🚀 Running Locally & Testing
+## 🚀 Running Locally & Verification
 
-1. Start the application server:
+1. Start the full-stack application:
    ```bash
    python app.py
    ```
 2. Open `http://127.0.0.1:8000` in your browser.
-3. Run all automated security & API tests:
+3. Run the complete CI verification suite (syntax, DOM/XSS audit, and all 20 integration & red-team pentest tests):
    ```bash
-   python -m unittest discover -s tests -v
+   python scripts/verify.py
    ```
+
+---
+
+## ☁️ Free Cloud Deployment (Render / Docker)
+
+- **Render (Free Tier):** Connect your GitHub repo on [Render](https://render.com) using `render.yaml` (Blueprint) — automatically runs `python scripts/verify.py` on build and `python app.py` with `/api/health` checks. *(Note: Render's free ephemeral filesystem resets local SQLite on redeploy; attach a persistent disk or external DB for long-term cloud persistence.)*
+- **Docker:**
+  ```bash
+  docker build -t workspace-os .
+  docker run -p 8000:8000 -e AUTH_HTTPS=false workspace-os
+  ```
 
 ---
 

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: workspace-os
+    runtime: python
+    plan: free
+    buildCommand: python scripts/verify.py
+    startCommand: python app.py
+    envVars:
+      - key: AUTH_HTTPS
+        value: "true"
+      - key: AUTH_DB_PATH
+        value: /tmp/workspace_os_auth.db
+    healthCheckPath: /api/health

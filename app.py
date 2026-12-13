@@ -1,6 +1,9 @@
-"""Entrypoint to run the Level 2 full-stack authentication server locally."""
+"""Entrypoint to run the Workspace OS full-stack authentication & SaaS server."""
 
 from __future__ import annotations
+
+import signal
+import sys
 
 from server import config
 from server.app import create_server
@@ -8,7 +11,16 @@ from server.app import create_server
 
 def main() -> None:
     server = create_server()
-    print(f"Auth App running at http://{config.HOST}:{config.PORT}")
+
+    def _shutdown_handler(signum: int, _frame: object) -> None:
+        print(f"\nReceived signal {signum}, shutting down gracefully...")
+        server.server_close()
+        sys.exit(0)
+
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _shutdown_handler)
+
+    print(f"Workspace OS running at http://{config.HOST}:{config.PORT}")
     print("Demo user: demo@example.com / Demo@1234")
     print("Press Ctrl+C to stop.")
     try:

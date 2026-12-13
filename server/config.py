@@ -24,10 +24,14 @@ def _load_dotenv(env_path: Path) -> None:
 
 _load_dotenv(BASE_DIR / ".env")
 
-HOST: str = os.environ.get("AUTH_HOST", "127.0.0.1")
-PORT: int = int(os.environ.get("AUTH_PORT", "8000"))
+_CLOUD_PORT = os.environ.get("PORT")
+PORT: int = int(_CLOUD_PORT or os.environ.get("AUTH_PORT", "8000"))
+HOST: str = os.environ.get("AUTH_HOST", "0.0.0.0" if _CLOUD_PORT else "127.0.0.1")
 DB_PATH: Path = Path(os.environ.get("AUTH_DB_PATH", str(BASE_DIR / "data" / "auth.db")))
-IS_HTTPS: bool = os.environ.get("AUTH_HTTPS", "false").lower() == "true"
+IS_HTTPS: bool = (
+    os.environ.get("AUTH_HTTPS", "false").lower() == "true"
+    or os.environ.get("RENDER", "").lower() == "true"
+)
 
 SESSION_TTL_SECONDS: int = int(os.environ.get("SESSION_TTL_SECONDS", str(15 * 60)))
 REMEMBER_SESSION_TTL_SECONDS: int = int(
