@@ -25,6 +25,7 @@ class AuthApiTests(unittest.TestCase):
             port=0,
             db_path=self.db_path,
             quiet=True,
+            is_https=False,
         )
         self.port = self.server.server_address[1]
         self.base_url = f"http://127.0.0.1:{self.port}"

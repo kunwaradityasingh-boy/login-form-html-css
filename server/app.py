@@ -204,7 +204,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         parts = [f"{SESSION_COOKIE_NAME}={value}", "Path=/", "HttpOnly", "SameSite=Lax"]
         if max_age is not None:
             parts.append(f"Max-Age={max_age}")
-        if config.IS_HTTPS:
+        if getattr(self.server, "is_https", config.IS_HTTPS):
             parts.append("Secure")
         return "; ".join(parts)
 
@@ -234,6 +234,10 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         return session
 
     def _client_ip(self) -> str:
+        if getattr(self.server, "is_https", False):
+            forwarded = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            if forwarded:
+                return forwarded[:64]
         return self.client_address[0] if self.client_address else "unknown"
 
     def _serve_static(self, raw_path: str) -> None:
@@ -1447,6 +1451,7 @@ def create_server(
     quiet: bool = False,
     global_rate_limit: int = 120,
     strict_rate_limit: int = 12,
+    is_https: bool | None = None,
 ) -> ThreadingHTTPServer:
     """Create and configure the multi-threaded Auth HTTP server."""
     httpd = ThreadingHTTPServer((host, port), AuthRequestHandler)
@@ -1456,4 +1461,5 @@ def create_server(
     httpd.rate_limiter = RateLimiter()  # type: ignore[attr-defined]
     httpd.global_rate_limit = global_rate_limit  # type: ignore[attr-defined]
     httpd.strict_rate_limit = strict_rate_limit  # type: ignore[attr-defined]
+    httpd.is_https = config.IS_HTTPS if is_https is None else is_https  # type: ignore[attr-defined]
     return httpd
