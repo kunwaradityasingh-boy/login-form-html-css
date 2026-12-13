@@ -23,6 +23,8 @@ CATEGORIES = (
 DATE_REGEX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MONTH_REGEX = re.compile(r"^\d{4}-\d{2}$")
 MAX_AMOUNT_PAISE = 100_000_000 * 100  # 10 crore INR cap
+MAX_CSV_IMPORT_ROWS = 200
+MAX_CSV_CHARS = 64 * 1024
 
 
 def parse_amount_to_paise(raw_amount: object) -> int | None:
@@ -111,3 +113,76 @@ def build_transactions_csv(rows: list[dict[str, object]]) -> str:
             ]
         )
     return buf.getvalue()
+
+
+def _strip_csv_formula_guard(value: str) -> str:
+    text = value.strip()
+    if len(text) >= 2 and text[0] == "'" and text[1] in ("=", "+", "-", "@"):
+        return text[1:]
+    return text
+
+
+def parse_transactions_csv(raw_csv: str) -> tuple[list[dict[str, object]], str | None]:
+    """Parse and validate bulk CSV transactions.
+
+    Accepted columns (header optional if 5 cols):
+    Date (YYYY-MM-DD), Type (income/expense), Category, Description, Amount
+    Also accepts FinTrack's own 6-column export format (ID, Date, Type, Category, Description, Amount).
+    """
+    if not raw_csv or not raw_csv.strip():
+        return [], "CSV content is empty."
+    if len(raw_csv) > MAX_CSV_CHARS:
+        return [], "CSV file exceeds 64 KB size limit."
+
+    reader = csv.reader(io.StringIO(raw_csv.strip()))
+    parsed_items: list[dict[str, object]] = []
+
+    for row_num, cols in enumerate(reader, start=1):
+        if not any(cell.strip() for cell in cols):
+            continue
+
+        # Skip header row if detected
+        first_lower = cols[0].strip().lower()
+        if row_num == 1 and first_lower in ("id", "date", "tx_date"):
+            continue
+
+        if len(parsed_items) >= MAX_CSV_IMPORT_ROWS:
+            return [], f"Import limited to {MAX_CSV_IMPORT_ROWS} rows per upload."
+
+        if len(cols) == 6:
+            _, raw_date, raw_type, raw_cat, raw_desc, raw_amt = cols
+        elif len(cols) == 5:
+            raw_date, raw_type, raw_cat, raw_desc, raw_amt = cols
+        else:
+            return [], f"Row {row_num}: expected 5 or 6 columns."
+
+        tx_date = validate_tx_date(_strip_csv_formula_guard(raw_date))
+        tx_type = _strip_csv_formula_guard(raw_type).lower()
+        category = _strip_csv_formula_guard(raw_cat)
+        description = _strip_csv_formula_guard(raw_desc)[:120]
+        amount_paise = parse_amount_to_paise(raw_amt)
+
+        if tx_date is None:
+            return [], f"Row {row_num}: invalid date '{raw_date.strip()}' (use YYYY-MM-DD)."
+        if tx_type not in TX_TYPES:
+            return [], f"Row {row_num}: invalid type '{raw_type.strip()}' (income/expense)."
+        if category not in CATEGORIES:
+            return [], f"Row {row_num}: unknown category '{category}'."
+        if not description:
+            return [], f"Row {row_num}: description is required."
+        if amount_paise is None:
+            return [], f"Row {row_num}: invalid positive amount '{raw_amt.strip()}'."
+
+        parsed_items.append(
+            {
+                "tx_type": tx_type,
+                "amount_paise": amount_paise,
+                "category": category,
+                "description": description,
+                "tx_date": tx_date,
+            }
+        )
+
+    if not parsed_items:
+        return [], "No valid transaction rows found in CSV."
+    return parsed_items, None

@@ -237,6 +237,159 @@ class FinanceApiTests(unittest.TestCase):
         self.assertIn("text/csv", headers.get("Content-Type", ""))
         self.assertIn("'=CMD('calc')", body["raw"])
 
+    def test_edit_transaction_and_idor_protection(self) -> None:
+        user_a, csrf_a = self._register_and_login("edita", "edita@example.com")
+        user_b, csrf_b = self._register_and_login("editb", "editb@example.com")
+        today_str = date.today().isoformat()
+        month = date.today().strftime("%Y-%m")
+
+        st, _, created = self._request(
+            user_a,
+            "POST",
+            "/api/finance/transactions",
+            {
+                "txType": "expense",
+                "amount": "100.00",
+                "category": "Food & Dining",
+                "description": "Initial Coffee",
+                "txDate": today_str,
+            },
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        self.assertEqual(st, 201)
+        tx_id = created["transaction"]["id"]
+
+        # User B must not edit User A's transaction
+        st, _, _ = self._request(
+            user_b,
+            "PUT",
+            f"/api/finance/transactions/{tx_id}",
+            {
+                "txType": "expense",
+                "amount": "1.00",
+                "category": "Other",
+                "description": "Tampered",
+                "txDate": today_str,
+            },
+            headers={"X-CSRF-Token": csrf_b},
+        )
+        self.assertEqual(st, 404)
+
+        # User A edits successfully
+        st, _, updated = self._request(
+            user_a,
+            "PUT",
+            f"/api/finance/transactions/{tx_id}",
+            {
+                "txType": "expense",
+                "amount": "250.75",
+                "category": "Shopping",
+                "description": "Updated Coffee Maker",
+                "txDate": today_str,
+            },
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(updated["transaction"]["amount_paise"], 25075)
+
+        st, _, summary = self._request(user_a, "GET", f"/api/finance/summary?month={month}")
+        self.assertEqual(summary["totals"]["expense_paise"], 25075)
+
+    def test_savings_goals_and_recurring_bills_with_idor(self) -> None:
+        user_a, csrf_a = self._register_and_login("goala", "goala@example.com")
+        user_b, csrf_b = self._register_and_login("goalb", "goalb@example.com")
+        month = date.today().strftime("%Y-%m")
+
+        st, _, goal_res = self._request(
+            user_a,
+            "POST",
+            "/api/finance/goals",
+            {"title": "Laptop", "target": "60000"},
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        self.assertEqual(st, 201)
+        goal_id = goal_res["goal"]["id"]
+
+        st, _, _ = self._request(
+            user_b,
+            "POST",
+            f"/api/finance/goals/{goal_id}/contribute",
+            {"amount": "500"},
+            headers={"X-CSRF-Token": csrf_b},
+        )
+        self.assertEqual(st, 404)
+
+        st, _, contrib = self._request(
+            user_a,
+            "POST",
+            f"/api/finance/goals/{goal_id}/contribute",
+            {"amount": "500"},
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(contrib["goal"]["saved_paise"], 50000)
+
+        st, _, bill_res = self._request(
+            user_a,
+            "POST",
+            "/api/finance/bills",
+            {"title": "Broadband", "category": "Rent & Bills", "amount": "799", "dueDay": "10"},
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        self.assertEqual(st, 201)
+        bill_id = bill_res["bill"]["id"]
+
+        st, _, _ = self._request(
+            user_a,
+            "POST",
+            f"/api/finance/bills/{bill_id}/log",
+            {"month": month},
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        self.assertEqual(st, 201)
+
+        st, _, summary = self._request(user_a, "GET", f"/api/finance/summary?month={month}")
+        self.assertEqual(summary["totals"]["expense_paise"], 79900)
+        self.assertEqual(summary["recurring_bills"][0]["last_logged_month"], month)
+
+    def test_csv_bulk_import_and_six_month_trend(self) -> None:
+        user, csrf = self._register_and_login("csvimp", "csvimp@example.com")
+        month = date.today().strftime("%Y-%m")
+        today_str = date.today().isoformat()
+
+        bad_csv = f"Date,Type,Category,Description,Amount\n{today_str},expense,InvalidCat,Bad,100"
+        st, _, _ = self._request(
+            user,
+            "POST",
+            "/api/finance/import.csv",
+            {"csvText": bad_csv},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(st, 400)
+
+        good_csv = (
+            "Date,Type,Category,Description,Amount\n"
+            f"{today_str},income,Salary,Paycheck,40000.00\n"
+            f"{today_str},expense,Food & Dining,Groceries,1200.50\n"
+        )
+        st, _, imp = self._request(
+            user,
+            "POST",
+            "/api/finance/import.csv",
+            {"csvText": good_csv},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(st, 201)
+        self.assertEqual(imp["importedCount"], 2)
+
+        st, _, summary = self._request(user, "GET", f"/api/finance/summary?month={month}")
+        self.assertEqual(st, 200)
+        self.assertEqual(len(summary["trend_6m"]), 6)
+        self.assertEqual(summary["trend_6m"][-1]["month"], month)
+        self.assertEqual(summary["trend_6m"][-1]["income_paise"], 4000000)
+        self.assertEqual(summary["trend_6m"][-1]["expense_paise"], 120050)
+        self.assertEqual(summary["totals"]["savings_rate_pct"], 97.0)
+
 
 if __name__ == "__main__":
     unittest.main()

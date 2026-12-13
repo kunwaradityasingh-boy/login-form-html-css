@@ -16,11 +16,15 @@ A 100% free, zero-dependency, security-hardened full-stack web application built
 - **`HttpOnly; SameSite=Lax`** session cookies + **`X-CSRF-Token`** verification.
 - Server-side 5-attempt brute-force lockout (`429 Too Many Requests`).
 
-### Level 3 — FinTech: Smart Expense & Budget Tracker
+### Level 3 & 4 — FinTech Pro: Smart Expense & Budget Tracker (`FinTrack`)
 - **Integer Minor-Unit Precision:** All monetary values stored in integer paise (`amount_paise`) using `Decimal` parsing to prevent floating-point rounding bugs.
-- **Strict Tenant Isolation (IDOR Prevention):** Every transaction, summary, budget, and CSV export query is scoped strictly by the authenticated `user_id`.
-- **Interactive Dashboard:** Monthly Income / Expense / Net Balance KPI cards, Monthly Budget limit progress bar (with 75% warning and 100% over-budget alerts), Category Spending breakdown chart, search & filter ledger, and one-click delete.
-- **Safe CSV Export:** Formula-injection sanitized CSV export (`/api/finance/export.csv`).
+- **Strict Tenant Isolation (IDOR Prevention):** Every transaction, summary, budget, savings goal, recurring bill, and CSV import/export query is scoped strictly by the authenticated `user_id`.
+- **Interactive Analytics & Tools:**
+  - Monthly Income / Expense / Net Balance / **Savings Rate** KPI cards.
+  - Monthly Budget limit progress bar (75% warning and 100% over-budget alerts).
+  - **6-Month Income vs Expense SVG Bar Chart** + Category Spending breakdown.
+  - **Edit Transaction** (`PUT /api/finance/transactions/<id>`), Search & Filter Ledger, **Savings Goals** (`+ ₹500` quick contribute), and **Recurring Bills** (1-click bill logging).
+  - **CSV Export & Bulk CSV Import** (formula-injection protected, 200-row cap) + **Printable Monthly PDF Report** (`@media print`).
 
 ---
 

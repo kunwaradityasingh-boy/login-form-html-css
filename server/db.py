@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -98,6 +99,28 @@ class Database:
                     PRIMARY KEY (user_id, month),
                     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
                 );
+
+                CREATE TABLE IF NOT EXISTS savings_goals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    target_paise INTEGER NOT NULL CHECK (target_paise > 0),
+                    saved_paise INTEGER NOT NULL DEFAULT 0 CHECK (saved_paise >= 0),
+                    created_at INTEGER NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS recurring_bills (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+                    due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+                    last_logged_month TEXT NOT NULL DEFAULT '',
+                    created_at INTEGER NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
                 """
             )
 
@@ -142,6 +165,23 @@ class Database:
                     """,
                     (demo_id, tx_type, paise, cat, desc, tx_date, now),
                 )
+            conn.execute(
+                """
+                INSERT INTO savings_goals (user_id, title, target_paise, saved_paise, created_at)
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                (demo_id, "Emergency Fund", 100000 * 100, 35000 * 100, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO recurring_bills (user_id, title, category, amount_paise, due_day, last_logged_month, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    demo_id, "Fiber Internet", "Rent & Bills", 999 * 100, 5, "", now,
+                    demo_id, "Cloud & Learning", "Other", 499 * 100, 15, "", now,
+                ),
+            )
 
     def create_user(self, username: str, email: str, password: str) -> int | None:
         """Create a new user or return None if username/email already exists."""
@@ -477,6 +517,11 @@ class Database:
             )
 
         budget_paise = int(budget_row["limit_paise"]) if budget_row else 0
+        savings_rate_pct = (
+            round(((total_income - total_expense) / total_income) * 100, 1)
+            if total_income > 0
+            else 0.0
+        )
         breakdown = [
             {"category": cat, "amount_paise": amt}
             for cat, amt in sorted(
@@ -491,10 +536,299 @@ class Database:
                 "expense_paise": total_expense,
                 "balance_paise": total_income - total_expense,
                 "budget_paise": budget_paise,
+                "savings_rate_pct": savings_rate_pct,
             },
             "category_breakdown": breakdown,
+            "trend_6m": self.get_six_month_trend(user_id, month),
+            "savings_goals": self.list_savings_goals(user_id),
+            "recurring_bills": self.list_recurring_bills(user_id),
             "transactions": filtered_transactions,
         }
+
+    def update_transaction(
+        self,
+        user_id: int,
+        tx_id: int,
+        tx_type: str,
+        amount_paise: int,
+        category: str,
+        description: str,
+        tx_date: str,
+    ) -> dict[str, object] | None:
+        """Update a transaction only if owned by user_id (IDOR prevention)."""
+        clean_desc = description.strip()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE transactions
+                SET tx_type = ?, amount_paise = ?, category = ?, description = ?, tx_date = ?
+                WHERE id = ? AND user_id = ?;
+                """,
+                (tx_type, amount_paise, category, clean_desc, tx_date, tx_id, user_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+        return {
+            "id": tx_id,
+            "tx_type": tx_type,
+            "amount_paise": amount_paise,
+            "category": category,
+            "description": clean_desc,
+            "tx_date": tx_date,
+        }
+
+    def bulk_add_transactions(
+        self, user_id: int, items: list[dict[str, object]]
+    ) -> int:
+        now = int(time.time())
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO transactions (user_id, tx_type, amount_paise, category, description, tx_date, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?);
+                """,
+                [
+                    (
+                        user_id,
+                        item["tx_type"],
+                        item["amount_paise"],
+                        item["category"],
+                        item["description"],
+                        item["tx_date"],
+                        now,
+                    )
+                    for item in items
+                ],
+            )
+        return len(items)
+
+    def get_six_month_trend(
+        self, user_id: int, end_month: str
+    ) -> list[dict[str, object]]:
+        end_year, end_mon = (int(part) for part in end_month.split("-"))
+        total_m = end_year * 12 + (end_mon - 1)
+        months: list[str] = []
+        for offset in range(5, -1, -1):
+            y, m0 = divmod(total_m - offset, 12)
+            months.append(f"{y:04d}-{m0 + 1:02d}")
+
+        start_date = f"{months[0]}-01"
+        last_day = calendar.monthrange(end_year, end_mon)[1]
+        end_date = f"{end_month}-{last_day:02d}"
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT substr(tx_date, 1, 7) AS m, tx_type, SUM(amount_paise) AS total
+                FROM transactions
+                WHERE user_id = ? AND tx_date >= ? AND tx_date <= ?
+                GROUP BY m, tx_type;
+                """,
+                (user_id, start_date, end_date),
+            ).fetchall()
+
+        buckets: dict[str, dict[str, int]] = {
+            m: {"income_paise": 0, "expense_paise": 0} for m in months
+        }
+        for r in rows:
+            m = str(r["m"])
+            if m in buckets:
+                key = "income_paise" if r["tx_type"] == "income" else "expense_paise"
+                buckets[m][key] = int(r["total"] or 0)
+
+        return [
+            {
+                "month": m,
+                "income_paise": buckets[m]["income_paise"],
+                "expense_paise": buckets[m]["expense_paise"],
+            }
+            for m in months
+        ]
+
+    def list_savings_goals(self, user_id: int) -> list[dict[str, object]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, title, target_paise, saved_paise
+                FROM savings_goals
+                WHERE user_id = ?
+                ORDER BY id DESC;
+                """,
+                (user_id,),
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "title": str(r["title"]),
+                "target_paise": int(r["target_paise"]),
+                "saved_paise": int(r["saved_paise"]),
+            }
+            for r in rows
+        ]
+
+    def create_savings_goal(
+        self, user_id: int, title: str, target_paise: int, saved_paise: int = 0
+    ) -> dict[str, object]:
+        now = int(time.time())
+        clean_title = title.strip()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO savings_goals (user_id, title, target_paise, saved_paise, created_at)
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                (user_id, clean_title, target_paise, saved_paise, now),
+            )
+            goal_id = int(cursor.lastrowid)
+        return {
+            "id": goal_id,
+            "title": clean_title,
+            "target_paise": target_paise,
+            "saved_paise": saved_paise,
+        }
+
+    def contribute_savings_goal(
+        self, user_id: int, goal_id: int, amount_paise: int
+    ) -> dict[str, object] | None:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE savings_goals
+                SET saved_paise = saved_paise + ?
+                WHERE id = ? AND user_id = ?;
+                """,
+                (amount_paise, goal_id, user_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+            row = conn.execute(
+                """
+                SELECT id, title, target_paise, saved_paise
+                FROM savings_goals
+                WHERE id = ? AND user_id = ?;
+                """,
+                (goal_id, user_id),
+            ).fetchone()
+        return {
+            "id": int(row["id"]),
+            "title": str(row["title"]),
+            "target_paise": int(row["target_paise"]),
+            "saved_paise": int(row["saved_paise"]),
+        }
+
+    def delete_savings_goal(self, user_id: int, goal_id: int) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM savings_goals WHERE id = ? AND user_id = ?;",
+                (goal_id, user_id),
+            )
+            return cursor.rowcount > 0
+
+    def list_recurring_bills(self, user_id: int) -> list[dict[str, object]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, title, category, amount_paise, due_day, last_logged_month
+                FROM recurring_bills
+                WHERE user_id = ?
+                ORDER BY due_day ASC, id ASC;
+                """,
+                (user_id,),
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "title": str(r["title"]),
+                "category": str(r["category"]),
+                "amount_paise": int(r["amount_paise"]),
+                "due_day": int(r["due_day"]),
+                "last_logged_month": str(r["last_logged_month"]),
+            }
+            for r in rows
+        ]
+
+    def create_recurring_bill(
+        self,
+        user_id: int,
+        title: str,
+        category: str,
+        amount_paise: int,
+        due_day: int,
+    ) -> dict[str, object]:
+        now = int(time.time())
+        clean_title = title.strip()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO recurring_bills (user_id, title, category, amount_paise, due_day, last_logged_month, created_at)
+                VALUES (?, ?, ?, ?, ?, '', ?);
+                """,
+                (user_id, clean_title, category, amount_paise, due_day, now),
+            )
+            bill_id = int(cursor.lastrowid)
+        return {
+            "id": bill_id,
+            "title": clean_title,
+            "category": category,
+            "amount_paise": amount_paise,
+            "due_day": due_day,
+            "last_logged_month": "",
+        }
+
+    def log_recurring_bill(
+        self, user_id: int, bill_id: int, month: str
+    ) -> dict[str, object] | None:
+        year, mon = (int(part) for part in month.split("-"))
+        max_day = calendar.monthrange(year, mon)[1]
+        now = int(time.time())
+        with self._connect() as conn:
+            bill = conn.execute(
+                """
+                SELECT id, title, category, amount_paise, due_day
+                FROM recurring_bills
+                WHERE id = ? AND user_id = ?;
+                """,
+                (bill_id, user_id),
+            ).fetchone()
+            if not bill:
+                return None
+
+            day = min(int(bill["due_day"]), max_day)
+            tx_date = f"{month}-{day:02d}"
+            cursor = conn.execute(
+                """
+                INSERT INTO transactions (user_id, tx_type, amount_paise, category, description, tx_date, created_at)
+                VALUES (?, 'expense', ?, ?, ?, ?, ?);
+                """,
+                (
+                    user_id,
+                    int(bill["amount_paise"]),
+                    str(bill["category"]),
+                    f"{bill['title']} (Recurring Bill)",
+                    tx_date,
+                    now,
+                ),
+            )
+            conn.execute(
+                "UPDATE recurring_bills SET last_logged_month = ? WHERE id = ? AND user_id = ?;",
+                (month, bill_id, user_id),
+            )
+            return {
+                "id": int(cursor.lastrowid),
+                "tx_type": "expense",
+                "amount_paise": int(bill["amount_paise"]),
+                "category": str(bill["category"]),
+                "description": f"{bill['title']} (Recurring Bill)",
+                "tx_date": tx_date,
+            }
+
+    def delete_recurring_bill(self, user_id: int, bill_id: int) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM recurring_bills WHERE id = ? AND user_id = ?;",
+                (bill_id, user_id),
+            )
+            return cursor.rowcount > 0
 
     def list_transactions_for_export(
         self, user_id: int, month: str

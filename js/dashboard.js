@@ -1,13 +1,19 @@
 "use strict";
 
 (() => {
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
   const dashStatus = document.getElementById("dash-status");
   const monthInput = document.getElementById("dash-month");
+  const importCsvBtn = document.getElementById("import-csv-btn");
+  const importCsvFile = document.getElementById("import-csv-file");
   const exportCsvBtn = document.getElementById("export-csv-btn");
+  const printReportBtn = document.getElementById("print-report-btn");
 
   const kpiIncome = document.getElementById("kpi-income");
   const kpiExpense = document.getElementById("kpi-expense");
   const kpiBalance = document.getElementById("kpi-balance");
+  const kpiSavingsRate = document.getElementById("kpi-savings-rate");
 
   const budgetPill = document.getElementById("budget-pill");
   const budgetStats = document.getElementById("budget-stats");
@@ -15,6 +21,9 @@
   const budgetForm = document.getElementById("budget-form");
   const budgetLimitInput = document.getElementById("budget-limit-input");
 
+  const addTxHeading = document.getElementById("add-tx-heading");
+  const txCancelEditBtn = document.getElementById("tx-cancel-edit");
+  const txSubmitBtn = document.getElementById("tx-submit-btn");
   const txForm = document.getElementById("tx-form");
   const txTypeInput = document.getElementById("tx-type");
   const txAmountInput = document.getElementById("tx-amount");
@@ -22,7 +31,23 @@
   const txDateInput = document.getElementById("tx-date");
   const txDescriptionInput = document.getElementById("tx-description");
 
+  const trendChart = document.getElementById("trend-chart");
   const categoryChart = document.getElementById("category-chart");
+
+  const goalsCount = document.getElementById("goals-count");
+  const goalsList = document.getElementById("goals-list");
+  const goalForm = document.getElementById("goal-form");
+  const goalTitleInput = document.getElementById("goal-title");
+  const goalTargetInput = document.getElementById("goal-target");
+
+  const billsCount = document.getElementById("bills-count");
+  const billsList = document.getElementById("bills-list");
+  const billForm = document.getElementById("bill-form");
+  const billTitleInput = document.getElementById("bill-title");
+  const billCategoryInput = document.getElementById("bill-category");
+  const billAmountInput = document.getElementById("bill-amount");
+  const billDueDayInput = document.getElementById("bill-due-day");
+
   const txCount = document.getElementById("tx-count");
   const txList = document.getElementById("tx-list");
 
@@ -38,6 +63,8 @@
   });
 
   let searchDebounceId = null;
+  let editingTxId = null;
+  let cachedTransactions = [];
 
   function todayIsoDate() {
     const now = new Date();
@@ -72,6 +99,47 @@
     el.className = "empty-state";
     el.textContent = text;
     return el;
+  }
+
+  function createSvgEl(tag, attrs = {}) {
+    const el = document.createElementNS(SVG_NS, tag);
+    Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+    return el;
+  }
+
+  function clearTxFieldHighlights() {
+    [
+      txTypeInput,
+      txAmountInput,
+      txCategoryInput,
+      txDateInput,
+      txDescriptionInput,
+    ].forEach((el) => el.classList.remove("dash-input-invalid"));
+  }
+
+  function exitEditMode() {
+    editingTxId = null;
+    addTxHeading.textContent = "Add Transaction";
+    txSubmitBtn.textContent = "Add Transaction";
+    txCancelEditBtn.hidden = true;
+    txAmountInput.value = "";
+    txDescriptionInput.value = "";
+    txDateInput.value = todayIsoDate();
+    clearTxFieldHighlights();
+  }
+
+  function enterEditMode(tx) {
+    editingTxId = tx.id;
+    addTxHeading.textContent = "Edit Transaction";
+    txSubmitBtn.textContent = "Update Transaction";
+    txCancelEditBtn.hidden = false;
+    txTypeInput.value = tx.tx_type;
+    txAmountInput.value = (tx.amount_paise / 100).toFixed(2);
+    txCategoryInput.value = tx.category;
+    txDateInput.value = tx.tx_date;
+    txDescriptionInput.value = tx.description;
+    clearTxFieldHighlights();
+    txAmountInput.focus();
   }
 
   function renderBudget(expensePaise, budgetPaise) {
@@ -114,6 +182,94 @@
     budgetStats.textContent = `${formatPaise(expensePaise)} of ${formatPaise(budgetPaise)} · ${remainingText}`;
   }
 
+  function renderTrendChart(trend) {
+    trendChart.replaceChildren();
+    if (!trend || !trend.length) {
+      trendChart.appendChild(createEmptyMessage("No trend data available."));
+      return;
+    }
+
+    const maxPaise = Math.max(
+      100,
+      ...trend.flatMap((m) => [m.income_paise, m.expense_paise])
+    );
+
+    const width = 520;
+    const height = 165;
+    const chartBottom = 135;
+    const maxBarHeight = 110;
+    const slotWidth = width / trend.length;
+
+    const svg = createSvgEl("svg", {
+      viewBox: `0 0 ${width} ${height}`,
+      role: "img",
+      "aria-label": "6-month income versus expense chart",
+    });
+
+    svg.appendChild(
+      createSvgEl("line", {
+        x1: 8,
+        y1: chartBottom,
+        x2: width - 8,
+        y2: chartBottom,
+        stroke: "rgba(255,255,255,0.22)",
+        "stroke-width": 1,
+      })
+    );
+
+    trend.forEach((item, index) => {
+      const centerX = index * slotWidth + slotWidth / 2;
+      const barW = 16;
+      const gap = 4;
+
+      const incH = Math.max(
+        item.income_paise > 0 ? 4 : 0,
+        (item.income_paise / maxPaise) * maxBarHeight
+      );
+      const expH = Math.max(
+        item.expense_paise > 0 ? 4 : 0,
+        (item.expense_paise / maxPaise) * maxBarHeight
+      );
+
+      const incRect = createSvgEl("rect", {
+        x: centerX - barW - gap / 2,
+        y: chartBottom - incH,
+        width: barW,
+        height: incH,
+        rx: 4,
+        fill: "#4ade80",
+      });
+      const incTitle = createSvgEl("title");
+      incTitle.textContent = `${item.month} Income: ${formatPaise(item.income_paise)}`;
+      incRect.appendChild(incTitle);
+
+      const expRect = createSvgEl("rect", {
+        x: centerX + gap / 2,
+        y: chartBottom - expH,
+        width: barW,
+        height: expH,
+        rx: 4,
+        fill: "#ff7b7b",
+      });
+      const expTitle = createSvgEl("title");
+      expTitle.textContent = `${item.month} Expense: ${formatPaise(item.expense_paise)}`;
+      expRect.appendChild(expTitle);
+
+      const label = createSvgEl("text", {
+        x: centerX,
+        y: height - 8,
+        "text-anchor": "middle",
+        fill: "rgba(255,255,255,0.78)",
+        "font-size": 11,
+      });
+      label.textContent = item.month.slice(2);
+
+      svg.append(incRect, expRect, label);
+    });
+
+    trendChart.appendChild(svg);
+  }
+
   function renderCategoryChart(breakdown, totalExpensePaise) {
     categoryChart.replaceChildren();
     if (!breakdown.length || totalExpensePaise <= 0) {
@@ -153,7 +309,131 @@
     });
   }
 
+  function renderGoals(goals) {
+    goalsList.replaceChildren();
+    goalsCount.textContent = `${goals.length} ${goals.length === 1 ? "goal" : "goals"}`;
+
+    if (!goals.length) {
+      const li = document.createElement("li");
+      li.appendChild(createEmptyMessage("Add a savings goal to track your target."));
+      goalsList.appendChild(li);
+      return;
+    }
+
+    goals.forEach((goal) => {
+      const pct = Math.min(
+        100,
+        Math.round((goal.saved_paise / goal.target_paise) * 1000) / 10
+      );
+
+      const li = document.createElement("li");
+      li.className = "pro-item";
+
+      const top = document.createElement("div");
+      top.className = "pro-item-top";
+
+      const info = document.createElement("div");
+      const title = document.createElement("p");
+      title.className = "pro-item-title";
+      title.textContent = goal.title;
+
+      const sub = document.createElement("p");
+      sub.className = "pro-item-sub";
+      sub.textContent = `${formatPaise(goal.saved_paise)} / ${formatPaise(goal.target_paise)} (${pct}%)`;
+
+      info.append(title, sub);
+
+      const actions = document.createElement("div");
+      actions.className = "pro-item-actions";
+
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "pro-action-btn goal-add-btn";
+      addBtn.dataset.goalId = String(goal.id);
+      addBtn.textContent = "+ ₹500";
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "tx-delete-btn goal-del-btn";
+      delBtn.dataset.goalId = String(goal.id);
+      delBtn.textContent = "Delete";
+
+      actions.append(addBtn, delBtn);
+      top.append(info, actions);
+
+      const track = document.createElement("div");
+      track.className = "pro-progress-track";
+      const fill = document.createElement("div");
+      fill.className = "pro-progress-fill";
+      fill.style.width = `${pct}%`;
+      track.appendChild(fill);
+
+      li.append(top, track);
+      goalsList.appendChild(li);
+    });
+  }
+
+  function renderBills(bills, activeMonth) {
+    billsList.replaceChildren();
+    billsCount.textContent = `${bills.length} ${bills.length === 1 ? "bill" : "bills"}`;
+
+    if (!bills.length) {
+      const li = document.createElement("li");
+      li.appendChild(createEmptyMessage("Add recurring monthly bills for 1-click logging."));
+      billsList.appendChild(li);
+      return;
+    }
+
+    bills.forEach((bill) => {
+      const li = document.createElement("li");
+      li.className = "pro-item";
+
+      const top = document.createElement("div");
+      top.className = "pro-item-top";
+
+      const info = document.createElement("div");
+      const title = document.createElement("p");
+      title.className = "pro-item-title";
+      title.textContent = `${bill.title} · ${formatPaise(bill.amount_paise)}`;
+
+      const sub = document.createElement("p");
+      sub.className = "pro-item-sub";
+      sub.textContent = `${bill.category} · Due day ${bill.due_day}`;
+
+      info.append(title, sub);
+
+      const actions = document.createElement("div");
+      actions.className = "pro-item-actions";
+
+      if (bill.last_logged_month === activeMonth) {
+        const badge = document.createElement("span");
+        badge.className = "paid-badge";
+        badge.textContent = "Logged";
+        actions.appendChild(badge);
+      }
+
+      const logBtn = document.createElement("button");
+      logBtn.type = "button";
+      logBtn.className = "pro-action-btn bill-log-btn";
+      logBtn.dataset.billId = String(bill.id);
+      logBtn.textContent =
+        bill.last_logged_month === activeMonth ? "Log Again" : "Log Bill";
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "tx-delete-btn bill-del-btn";
+      delBtn.dataset.billId = String(bill.id);
+      delBtn.textContent = "Delete";
+
+      actions.append(logBtn, delBtn);
+      top.append(info, actions);
+      li.appendChild(top);
+      billsList.appendChild(li);
+    });
+  }
+
   function renderTransactions(transactions) {
+    cachedTransactions = transactions;
     txList.replaceChildren();
     txCount.textContent = `${transactions.length} ${transactions.length === 1 ? "item" : "items"}`;
 
@@ -191,6 +471,13 @@
       const sign = tx.tx_type === "income" ? "+" : "-";
       amount.textContent = `${sign}${formatPaise(tx.amount_paise)}`;
 
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "tx-edit-btn";
+      editBtn.dataset.txId = String(tx.id);
+      editBtn.setAttribute("aria-label", `Edit ${tx.description}`);
+      editBtn.textContent = "Edit";
+
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "tx-delete-btn";
@@ -198,7 +485,7 @@
       delBtn.setAttribute("aria-label", `Delete ${tx.description}`);
       delBtn.textContent = "Delete";
 
-      right.append(amount, delBtn);
+      right.append(amount, editBtn, delBtn);
       li.append(info, right);
       txList.appendChild(li);
     });
@@ -228,9 +515,13 @@
     kpiIncome.textContent = formatPaise(totals.income_paise);
     kpiExpense.textContent = formatPaise(totals.expense_paise);
     kpiBalance.textContent = formatPaise(totals.balance_paise);
+    kpiSavingsRate.textContent = `${totals.savings_rate_pct ?? 0}%`;
 
     renderBudget(totals.expense_paise, totals.budget_paise);
+    renderTrendChart(data.trend_6m || []);
     renderCategoryChart(data.category_breakdown || [], totals.expense_paise);
+    renderGoals(data.savings_goals || []);
+    renderBills(data.recurring_bills || [], month);
     renderTransactions(data.transactions || []);
   }
 
@@ -259,17 +550,7 @@
     await loadDashboardSummary();
   }
 
-  function clearTxFieldHighlights() {
-    [
-      txTypeInput,
-      txAmountInput,
-      txCategoryInput,
-      txDateInput,
-      txDescriptionInput,
-    ].forEach((el) => el.classList.remove("dash-input-invalid"));
-  }
-
-  async function handleAddTransaction(event) {
+  async function handleAddOrUpdateTransaction(event) {
     event.preventDefault();
     clearDashStatus();
     clearTxFieldHighlights();
@@ -282,13 +563,16 @@
       description: txDescriptionInput.value.trim(),
     };
 
-    const { ok, data } = await window.AuthApi.request(
-      "/api/finance/transactions",
-      {
-        method: "POST",
-        body: payload,
-      }
-    );
+    const isEditing = editingTxId !== null;
+    const url = isEditing
+      ? `/api/finance/transactions/${encodeURIComponent(editingTxId)}`
+      : "/api/finance/transactions";
+    const method = isEditing ? "PUT" : "POST";
+
+    const { ok, data } = await window.AuthApi.request(url, {
+      method,
+      body: payload,
+    });
 
     if (!ok) {
       const fieldMap = {
@@ -320,13 +604,10 @@
       return;
     }
 
-    txAmountInput.value = "";
-    txDescriptionInput.value = "";
     if (payload.txDate && payload.txDate.slice(0, 7) !== monthInput.value) {
       monthInput.value = payload.txDate.slice(0, 7);
     }
 
-    // Clear active filters if they would hide the newly added transaction.
     if (
       (filterType.value && filterType.value !== payload.txType) ||
       (filterCategory.value && filterCategory.value !== payload.category) ||
@@ -337,12 +618,19 @@
       filterSearch.value = "";
     }
 
-    showDashStatus("Transaction added.", "success");
+    exitEditMode();
+    showDashStatus(
+      isEditing ? "Transaction updated." : "Transaction added.",
+      "success"
+    );
     await loadDashboardSummary();
   }
 
   async function handleDeleteTransaction(txId) {
     clearDashStatus();
+    if (String(editingTxId) === String(txId)) {
+      exitEditMode();
+    }
     const { ok, data } = await window.AuthApi.request(
       `/api/finance/transactions/${encodeURIComponent(txId)}`,
       { method: "DELETE" }
@@ -352,6 +640,106 @@
       return;
     }
     showDashStatus("Transaction deleted.", "success");
+    await loadDashboardSummary();
+  }
+
+  async function handleImportCsvFile(file) {
+    clearDashStatus();
+    if (!file) return;
+    if (file.size > 64 * 1024) {
+      showDashStatus("CSV file must be 64 KB or smaller.", "error");
+      return;
+    }
+
+    const csvText = await file.text();
+    const { ok, data } = await window.AuthApi.request(
+      "/api/finance/import.csv",
+      {
+        method: "POST",
+        body: { csvText },
+      }
+    );
+
+    if (!ok) {
+      showDashStatus(data.error || "CSV import failed.", "error");
+      return;
+    }
+
+    showDashStatus(data.message || "CSV imported.", "success");
+    await loadDashboardSummary();
+  }
+
+  async function handleGoalSubmit(event) {
+    event.preventDefault();
+    clearDashStatus();
+    const title = goalTitleInput.value.trim();
+    const target = goalTargetInput.value.trim();
+    const { ok, data } = await window.AuthApi.request("/api/finance/goals", {
+      method: "POST",
+      body: { title, target },
+    });
+    if (!ok) {
+      showDashStatus(data.error || "Could not create savings goal.", "error");
+      return;
+    }
+    goalForm.reset();
+    showDashStatus("Savings goal added.", "success");
+    await loadDashboardSummary();
+  }
+
+  async function handleGoalAction(goalId, isDelete) {
+    clearDashStatus();
+    const url = isDelete
+      ? `/api/finance/goals/${encodeURIComponent(goalId)}`
+      : `/api/finance/goals/${encodeURIComponent(goalId)}/contribute`;
+    const method = isDelete ? "DELETE" : "POST";
+    const body = isDelete ? null : { amount: "500" };
+
+    const { ok, data } = await window.AuthApi.request(url, { method, body });
+    if (!ok) {
+      showDashStatus(data.error || "Goal action failed.", "error");
+      return;
+    }
+    showDashStatus(data.message || "Goal updated.", "success");
+    await loadDashboardSummary();
+  }
+
+  async function handleBillSubmit(event) {
+    event.preventDefault();
+    clearDashStatus();
+    const { ok, data } = await window.AuthApi.request("/api/finance/bills", {
+      method: "POST",
+      body: {
+        title: billTitleInput.value.trim(),
+        category: billCategoryInput.value,
+        amount: billAmountInput.value.trim(),
+        dueDay: billDueDayInput.value.trim(),
+      },
+    });
+    if (!ok) {
+      showDashStatus(data.error || "Could not add recurring bill.", "error");
+      return;
+    }
+    billForm.reset();
+    showDashStatus("Recurring bill added.", "success");
+    await loadDashboardSummary();
+  }
+
+  async function handleBillAction(billId, isDelete) {
+    clearDashStatus();
+    const month = monthInput.value || currentIsoMonth();
+    const url = isDelete
+      ? `/api/finance/bills/${encodeURIComponent(billId)}`
+      : `/api/finance/bills/${encodeURIComponent(billId)}/log`;
+    const method = isDelete ? "DELETE" : "POST";
+    const body = isDelete ? null : { month };
+
+    const { ok, data } = await window.AuthApi.request(url, { method, body });
+    if (!ok) {
+      showDashStatus(data.error || "Bill action failed.", "error");
+      return;
+    }
+    showDashStatus(data.message || "Bill updated.", "success");
     await loadDashboardSummary();
   }
 
@@ -375,8 +763,19 @@
       searchDebounceId = window.setTimeout(loadDashboardSummary, 220);
     });
 
+    importCsvBtn.addEventListener("click", () => importCsvFile.click());
+    importCsvFile.addEventListener("change", () => {
+      const file = importCsvFile.files && importCsvFile.files[0];
+      importCsvFile.value = "";
+      handleImportCsvFile(file);
+    });
+    printReportBtn.addEventListener("click", () => window.print());
+
     budgetForm.addEventListener("submit", handleBudgetSubmit);
-    txForm.addEventListener("submit", handleAddTransaction);
+    txForm.addEventListener("submit", handleAddOrUpdateTransaction);
+    txCancelEditBtn.addEventListener("click", exitEditMode);
+    goalForm.addEventListener("submit", handleGoalSubmit);
+    billForm.addEventListener("submit", handleBillSubmit);
 
     [
       txTypeInput,
@@ -390,21 +789,59 @@
     });
 
     txList.addEventListener("click", (event) => {
-      const btn = event.target.closest(".tx-delete-btn");
-      if (btn && btn.dataset.txId) {
-        handleDeleteTransaction(btn.dataset.txId);
+      const editBtn = event.target.closest(".tx-edit-btn");
+      if (editBtn && editBtn.dataset.txId) {
+        const match = cachedTransactions.find(
+          (tx) => String(tx.id) === editBtn.dataset.txId
+        );
+        if (match) enterEditMode(match);
+        return;
+      }
+
+      const delBtn = event.target.closest(".tx-delete-btn");
+      if (delBtn && delBtn.dataset.txId) {
+        handleDeleteTransaction(delBtn.dataset.txId);
+      }
+    });
+
+    goalsList.addEventListener("click", (event) => {
+      const addBtn = event.target.closest(".goal-add-btn");
+      if (addBtn && addBtn.dataset.goalId) {
+        handleGoalAction(addBtn.dataset.goalId, false);
+        return;
+      }
+      const delBtn = event.target.closest(".goal-del-btn");
+      if (delBtn && delBtn.dataset.goalId) {
+        handleGoalAction(delBtn.dataset.goalId, true);
+      }
+    });
+
+    billsList.addEventListener("click", (event) => {
+      const logBtn = event.target.closest(".bill-log-btn");
+      if (logBtn && logBtn.dataset.billId) {
+        handleBillAction(logBtn.dataset.billId, false);
+        return;
+      }
+      const delBtn = event.target.closest(".bill-del-btn");
+      if (delBtn && delBtn.dataset.billId) {
+        handleBillAction(delBtn.dataset.billId, true);
       }
     });
 
     window.addEventListener("auth:authenticated", () => {
       clearDashStatus();
+      exitEditMode();
       loadDashboardSummary();
     });
 
     window.addEventListener("auth:signedout", () => {
       clearDashStatus();
+      exitEditMode();
       txList.replaceChildren();
       categoryChart.replaceChildren();
+      trendChart.replaceChildren();
+      goalsList.replaceChildren();
+      billsList.replaceChildren();
     });
   }
 

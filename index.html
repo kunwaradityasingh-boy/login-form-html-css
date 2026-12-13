@@ -498,9 +498,21 @@
           </div>
           <label class="sr-only" for="dash-month">Select Month</label>
           <input id="dash-month" class="dash-month-input" type="month" />
+          <input
+            id="import-csv-file"
+            type="file"
+            accept=".csv,text/csv"
+            hidden
+          />
+          <button type="button" id="import-csv-btn" class="dash-btn-secondary">
+            Import CSV
+          </button>
           <a id="export-csv-btn" class="dash-btn-secondary" href="#">
             Export CSV
           </a>
+          <button type="button" id="print-report-btn" class="dash-btn-secondary">
+            Print PDF
+          </button>
           <button type="button" id="logout-btn" class="dash-btn-logout">
             Sign Out
           </button>
@@ -527,6 +539,10 @@
         <article class="kpi-card kpi-balance">
           <span class="kpi-label">Net Balance</span>
           <strong class="kpi-value" id="kpi-balance">₹0.00</strong>
+        </article>
+        <article class="kpi-card kpi-savings">
+          <span class="kpi-label">Savings Rate</span>
+          <strong class="kpi-value" id="kpi-savings-rate">0%</strong>
         </article>
       </section>
 
@@ -560,7 +576,17 @@
           </section>
 
           <section class="dash-card" aria-labelledby="add-tx-heading">
-            <h2 id="add-tx-heading">Add Transaction</h2>
+            <div class="card-header">
+              <h2 id="add-tx-heading">Add Transaction</h2>
+              <button
+                type="button"
+                id="tx-cancel-edit"
+                class="dash-btn-secondary compact"
+                hidden
+              >
+                Cancel Edit
+              </button>
+            </div>
             <form id="tx-form" class="tx-form" novalidate>
               <div class="tx-row-2">
                 <div>
@@ -617,20 +643,104 @@
                 />
               </div>
 
-              <button type="submit" class="dash-btn-primary full">
+              <button type="submit" id="tx-submit-btn" class="dash-btn-primary full">
                 Add Transaction
               </button>
+            </form>
+          </section>
+
+          <section class="dash-card" aria-labelledby="goals-heading">
+            <div class="card-header">
+              <h2 id="goals-heading">Savings Goals</h2>
+              <span class="chart-caption" id="goals-count">0 goals</span>
+            </div>
+            <ul id="goals-list" class="pro-list"></ul>
+            <form id="goal-form" class="inline-pro-form" novalidate>
+              <label class="sr-only" for="goal-title">Goal Name</label>
+              <input
+                id="goal-title"
+                type="text"
+                maxlength="80"
+                placeholder="Goal (e.g., New Laptop)"
+                required
+              />
+              <label class="sr-only" for="goal-target">Target (₹)</label>
+              <input
+                id="goal-target"
+                type="number"
+                min="1"
+                step="0.01"
+                placeholder="Target ₹"
+                required
+              />
+              <button type="submit" class="dash-btn-primary">Add Goal</button>
             </form>
           </section>
         </div>
 
         <div class="dash-col">
+          <section class="dash-card" aria-labelledby="trend-heading">
+            <div class="card-header">
+              <h2 id="trend-heading">6-Month Income vs Expense</h2>
+              <div class="trend-legend" aria-hidden="true">
+                <span class="legend-dot income"></span> Income
+                <span class="legend-dot expense"></span> Expense
+              </div>
+            </div>
+            <div id="trend-chart" class="trend-chart"></div>
+          </section>
+
           <section class="dash-card" aria-labelledby="chart-heading">
             <div class="card-header">
               <h2 id="chart-heading">Spending by Category</h2>
               <span class="chart-caption" id="chart-caption">Expenses</span>
             </div>
             <div id="category-chart" class="category-chart"></div>
+          </section>
+
+          <section class="dash-card" aria-labelledby="bills-heading">
+            <div class="card-header">
+              <h2 id="bills-heading">Recurring Bills</h2>
+              <span class="chart-caption" id="bills-count">0 bills</span>
+            </div>
+            <ul id="bills-list" class="pro-list"></ul>
+            <form id="bill-form" class="inline-pro-form bill-form" novalidate>
+              <label class="sr-only" for="bill-title">Bill Name</label>
+              <input
+                id="bill-title"
+                type="text"
+                maxlength="80"
+                placeholder="Bill (e.g., WiFi)"
+                required
+              />
+              <label class="sr-only" for="bill-category">Bill Category</label>
+              <select id="bill-category" required>
+                <option value="Rent & Bills">Rent &amp; Bills</option>
+                <option value="Entertainment">Entertainment</option>
+                <option value="Health">Health</option>
+                <option value="Transport">Transport</option>
+                <option value="Other">Other</option>
+              </select>
+              <label class="sr-only" for="bill-amount">Amount (₹)</label>
+              <input
+                id="bill-amount"
+                type="number"
+                min="1"
+                step="0.01"
+                placeholder="Amount ₹"
+                required
+              />
+              <label class="sr-only" for="bill-due-day">Due Day (1-31)</label>
+              <input
+                id="bill-due-day"
+                type="number"
+                min="1"
+                max="31"
+                placeholder="Day"
+                required
+              />
+              <button type="submit" class="dash-btn-primary">Add Bill</button>
+            </form>
           </section>
 
           <section class="dash-card" aria-labelledby="ledger-heading">

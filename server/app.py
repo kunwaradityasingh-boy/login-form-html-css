@@ -20,6 +20,7 @@ from .finance import (
     build_transactions_csv,
     parse_amount_to_paise,
     parse_budget_to_paise,
+    parse_transactions_csv,
     validate_month,
     validate_tx_date,
 )
@@ -32,6 +33,7 @@ from .security import (
 )
 
 MAX_JSON_BODY_BYTES = 16 * 1024
+MAX_CSV_BODY_BYTES = 72 * 1024
 SESSION_COOKIE_NAME = "auth_session"
 PUBLIC_PREFIXES = ("css/", "js/", "assets/")
 PUBLIC_FILES = {"index.html"}
@@ -96,7 +98,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_json_body(self) -> dict[str, object] | None:
+    def _read_json_body(
+        self, max_bytes: int = MAX_JSON_BODY_BYTES
+    ) -> dict[str, object] | None:
         content_length_raw = self.headers.get("Content-Length", "0")
         try:
             content_length = int(content_length_raw)
@@ -104,7 +108,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length."})
             return None
 
-        if content_length < 0 or content_length > MAX_JSON_BODY_BYTES:
+        if content_length < 0 or content_length > max_bytes:
             self._send_json(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 {"error": "Request body too large."},
@@ -226,26 +230,55 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             "/api/auth/forgot-password": self._handle_forgot_password,
             "/api/auth/reset-password": self._handle_reset_password,
             "/api/finance/transactions": self._handle_add_transaction,
+            "/api/finance/import.csv": self._handle_import_csv,
+            "/api/finance/goals": self._handle_create_goal,
+            "/api/finance/bills": self._handle_create_bill,
         }
         handler = routes.get(path)
-        if not handler:
-            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
+        if handler:
+            handler()
             return
-        handler()
+
+        if path.startswith("/api/finance/goals/") and path.endswith("/contribute"):
+            raw_id = path[len("/api/finance/goals/") : -len("/contribute")].strip("/")
+            self._handle_contribute_goal(raw_id)
+            return
+
+        if path.startswith("/api/finance/bills/") and path.endswith("/log"):
+            raw_id = path[len("/api/finance/bills/") : -len("/log")].strip("/")
+            self._handle_log_bill(raw_id)
+            return
+
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
     def do_PUT(self) -> None:
         path = urlparse(self.path).path
         if path == "/api/finance/budget":
             self._handle_set_budget()
             return
+        tx_prefix = "/api/finance/transactions/"
+        if path.startswith(tx_prefix):
+            raw_id = path[len(tx_prefix) :].strip("/")
+            self._handle_update_transaction(raw_id)
+            return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
     def do_DELETE(self) -> None:
         path = urlparse(self.path).path
-        prefix = "/api/finance/transactions/"
-        if path.startswith(prefix):
-            raw_id = path[len(prefix) :].strip("/")
+        tx_prefix = "/api/finance/transactions/"
+        if path.startswith(tx_prefix):
+            raw_id = path[len(tx_prefix) :].strip("/")
             self._handle_delete_transaction(raw_id)
+            return
+        goal_prefix = "/api/finance/goals/"
+        if path.startswith(goal_prefix):
+            raw_id = path[len(goal_prefix) :].strip("/")
+            self._handle_delete_goal(raw_id)
+            return
+        bill_prefix = "/api/finance/bills/"
+        if path.startswith(bill_prefix):
+            raw_id = path[len(bill_prefix) :].strip("/")
+            self._handle_delete_bill(raw_id)
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
@@ -558,14 +591,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(csv_bytes)
 
-    def _handle_add_transaction(self) -> None:
-        session = self._require_session(require_csrf=True)
-        if not session:
-            return
-        body = self._read_json_body()
-        if body is None:
-            return
-
+    def _parse_transaction_payload(
+        self, body: dict[str, object]
+    ) -> tuple[dict[str, object] | None, dict[str, str]]:
         tx_type = str(body.get("txType", "")).strip()
         amount_paise = parse_amount_to_paise(body.get("amount"))
         category = str(body.get("category", "")).strip()
@@ -585,6 +613,25 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             errors["txDate"] = "Select a valid date."
 
         if errors:
+            return None, errors
+        return {
+            "tx_type": tx_type,
+            "amount_paise": int(amount_paise),
+            "category": category,
+            "description": description,
+            "tx_date": str(tx_date),
+        }, {}
+
+    def _handle_add_transaction(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        parsed, errors = self._parse_transaction_payload(body)
+        if errors or parsed is None:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Please fix the highlighted fields.", "fields": errors},
@@ -593,16 +640,209 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
 
         created = self.db.add_transaction(
             int(session["user_id"]),
-            tx_type,
-            int(amount_paise),
-            category,
-            description,
-            str(tx_date),
+            str(parsed["tx_type"]),
+            int(parsed["amount_paise"]),
+            str(parsed["category"]),
+            str(parsed["description"]),
+            str(parsed["tx_date"]),
         )
         self._send_json(
             HTTPStatus.CREATED,
             {"message": "Transaction added.", "transaction": created},
         )
+
+    def _handle_update_transaction(self, raw_id: str) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not raw_id.isdigit():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid transaction ID."})
+            return
+
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        parsed, errors = self._parse_transaction_payload(body)
+        if errors or parsed is None:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Please fix the highlighted fields.", "fields": errors},
+            )
+            return
+
+        updated = self.db.update_transaction(
+            int(session["user_id"]),
+            int(raw_id),
+            str(parsed["tx_type"]),
+            int(parsed["amount_paise"]),
+            str(parsed["category"]),
+            str(parsed["description"]),
+            str(parsed["tx_date"]),
+        )
+        if not updated:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Transaction not found."})
+            return
+
+        self._send_json(
+            HTTPStatus.OK,
+            {"message": "Transaction updated.", "transaction": updated},
+        )
+
+    def _handle_import_csv(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        body = self._read_json_body(max_bytes=MAX_CSV_BODY_BYTES)
+        if body is None:
+            return
+
+        raw_csv = str(body.get("csvText", ""))
+        items, err = parse_transactions_csv(raw_csv)
+        if err:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": err})
+            return
+
+        count = self.db.bulk_add_transactions(int(session["user_id"]), items)
+        self._send_json(
+            HTTPStatus.CREATED,
+            {"message": f"Imported {count} transactions.", "importedCount": count},
+        )
+
+    def _handle_create_goal(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        title = str(body.get("title", "")).strip()
+        target_paise = parse_amount_to_paise(body.get("target"))
+        saved_paise = parse_budget_to_paise(body.get("saved", "0"))
+
+        if not title or len(title) > 80:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Goal title must be 1-80 characters."})
+            return
+        if target_paise is None:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Enter a valid positive target amount."})
+            return
+        if saved_paise is None:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Saved amount must be 0 or greater."})
+            return
+
+        goal = self.db.create_savings_goal(
+            int(session["user_id"]), title, target_paise, saved_paise
+        )
+        self._send_json(
+            HTTPStatus.CREATED, {"message": "Savings goal created.", "goal": goal}
+        )
+
+    def _handle_contribute_goal(self, raw_id: str) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not raw_id.isdigit():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid goal ID."})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        amount_paise = parse_amount_to_paise(body.get("amount"))
+        if amount_paise is None:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Enter a positive contribution amount."})
+            return
+
+        updated = self.db.contribute_savings_goal(
+            int(session["user_id"]), int(raw_id), amount_paise
+        )
+        if not updated:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Savings goal not found."})
+            return
+        self._send_json(
+            HTTPStatus.OK, {"message": "Goal updated!", "goal": updated}
+        )
+
+    def _handle_delete_goal(self, raw_id: str) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not raw_id.isdigit():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid goal ID."})
+            return
+        if not self.db.delete_savings_goal(int(session["user_id"]), int(raw_id)):
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Savings goal not found."})
+            return
+        self._send_json(HTTPStatus.OK, {"message": "Savings goal deleted."})
+
+    def _handle_create_bill(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        title = str(body.get("title", "")).strip()
+        category = str(body.get("category", "")).strip()
+        amount_paise = parse_amount_to_paise(body.get("amount"))
+        try:
+            due_day = int(str(body.get("dueDay", "")).strip())
+        except ValueError:
+            due_day = 0
+
+        if not title or len(title) > 80:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Bill title must be 1-80 characters."})
+            return
+        if category not in CATEGORIES:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Select a valid category."})
+            return
+        if amount_paise is None:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Enter a valid positive bill amount."})
+            return
+        if due_day < 1 or due_day > 31:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Due day must be between 1 and 31."})
+            return
+
+        bill = self.db.create_recurring_bill(
+            int(session["user_id"]), title, category, amount_paise, due_day
+        )
+        self._send_json(
+            HTTPStatus.CREATED, {"message": "Recurring bill added.", "bill": bill}
+        )
+
+    def _handle_log_bill(self, raw_id: str) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not raw_id.isdigit():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid bill ID."})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        month = validate_month(str(body.get("month", ""))) or date.today().strftime("%Y-%m")
+        tx = self.db.log_recurring_bill(int(session["user_id"]), int(raw_id), month)
+        if not tx:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Recurring bill not found."})
+            return
+        self._send_json(
+            HTTPStatus.CREATED, {"message": "Bill logged as expense.", "transaction": tx}
+        )
+
+    def _handle_delete_bill(self, raw_id: str) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not raw_id.isdigit():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid bill ID."})
+            return
+        if not self.db.delete_recurring_bill(int(session["user_id"]), int(raw_id)):
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Recurring bill not found."})
+            return
+        self._send_json(HTTPStatus.OK, {"message": "Recurring bill deleted."})
 
     def _handle_delete_transaction(self, raw_id: str) -> None:
         session = self._require_session(require_csrf=True)
