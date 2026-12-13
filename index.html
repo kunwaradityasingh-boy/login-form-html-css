@@ -363,7 +363,111 @@
         </form>
       </section>
 
-      <!-- Authenticated Demo Session View -->
+      <!-- Reset Password View -->
+      <section
+        id="reset-view"
+        class="auth-view"
+        aria-labelledby="reset-heading"
+        hidden
+      >
+        <h1 id="reset-heading">Set New Password</h1>
+        <p class="view-subtitle">
+          Choose a strong new password for your account.
+        </p>
+        <form id="reset-form" novalidate>
+          <div class="field-group">
+            <label class="sr-only" for="reset-password">New Password</label>
+            <div class="input-box">
+              <input
+                id="reset-password"
+                name="password"
+                type="password"
+                placeholder="New Password"
+                autocomplete="new-password"
+                maxlength="128"
+                aria-describedby="reset-password-error reset-caps-warning"
+                required
+              />
+              <button
+                type="button"
+                class="toggle-password"
+                data-target="reset-password"
+                aria-label="Show password"
+                aria-pressed="false"
+              >
+                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                  <line x1="2" y1="2" x2="22" y2="22" />
+                </svg>
+              </button>
+            </div>
+            <p class="caps-warning" id="reset-caps-warning" hidden>
+              Caps Lock is on
+            </p>
+            <p class="field-error" id="reset-password-error" role="alert"></p>
+          </div>
+
+          <div class="field-group">
+            <label class="sr-only" for="reset-confirm">Confirm New Password</label>
+            <div class="input-box">
+              <input
+                id="reset-confirm"
+                name="confirmPassword"
+                type="password"
+                placeholder="Confirm New Password"
+                autocomplete="new-password"
+                maxlength="128"
+                aria-describedby="reset-confirm-error"
+                required
+              />
+              <button
+                type="button"
+                class="toggle-password"
+                data-target="reset-confirm"
+                aria-label="Show password"
+                aria-pressed="false"
+              >
+                <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                  <line x1="2" y1="2" x2="22" y2="22" />
+                </svg>
+              </button>
+            </div>
+            <p class="field-error" id="reset-confirm-error" role="alert"></p>
+          </div>
+
+          <button type="submit" class="btn">
+            <span class="btn-text">Update Password</span>
+            <span class="btn-spinner" aria-hidden="true"></span>
+          </button>
+
+          <div class="switch-link">
+            <p>
+              <button
+                type="button"
+                class="link-btn strong"
+                data-switch-view="login"
+              >
+                Back to Login
+              </button>
+            </p>
+          </div>
+        </form>
+      </section>
+
+      <!-- Authenticated Session View -->
       <section
         id="session-view"
         class="auth-view session-card"
@@ -381,8 +485,8 @@
         <p class="session-user" id="session-user"></p>
         <p class="session-expiry" id="session-expiry"></p>
         <p class="session-note">
-          Demo authentication uses salted PBKDF2-SHA256 hashing locally. Connect
-          a backend or auth provider (Level 2) for production accounts.
+          Authenticated via server-side scrypt hashing, SQLite sessions, and
+          HttpOnly cookies.
         </p>
         <button type="button" id="logout-btn" class="btn">
           <span class="btn-text">Sign Out</span>

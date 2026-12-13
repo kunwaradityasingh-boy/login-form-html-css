@@ -3,17 +3,7 @@
 (() => {
   const STORAGE_KEYS = {
     rememberedIdentifier: "auth_remembered_identifier",
-    demoUsers: "auth_demo_users",
-    demoSession: "auth_demo_session",
-    loginGuard: "auth_login_guard",
-  };
-
-  const SECURITY_CONFIG = {
-    pbkdf2Iterations: 100000,
-    maxFailedAttempts: 5,
-    lockoutMs: 30 * 1000,
-    sessionTtlMs: 15 * 60 * 1000,
-    rememberedSessionTtlMs: 24 * 60 * 60 * 1000,
+    logoutSync: "auth_logout_sync",
   };
 
   const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -24,12 +14,14 @@
     login: document.getElementById("login-view"),
     register: document.getElementById("register-view"),
     forgot: document.getElementById("forgot-view"),
+    reset: document.getElementById("reset-view"),
     session: document.getElementById("session-view"),
   };
 
   const loginForm = document.getElementById("login-form");
   const registerForm = document.getElementById("register-form");
   const forgotForm = document.getElementById("forgot-form");
+  const resetForm = document.getElementById("reset-form");
 
   const loginIdentifier = document.getElementById("login-identifier");
   const loginPassword = document.getElementById("login-password");
@@ -47,6 +39,10 @@
 
   const forgotEmail = document.getElementById("forgot-email");
 
+  const resetPassword = document.getElementById("reset-password");
+  const resetCapsWarning = document.getElementById("reset-caps-warning");
+  const resetConfirm = document.getElementById("reset-confirm");
+
   const strengthMeter = document.getElementById("strength-meter");
   const strengthFill = document.getElementById("strength-fill");
   const strengthText = document.getElementById("password-strength-text");
@@ -55,181 +51,38 @@
   const sessionExpiryEl = document.getElementById("session-expiry");
   const logoutBtn = document.getElementById("logout-btn");
 
+  let csrfToken = "";
+  let pendingResetToken = "";
   let lockoutIntervalId = null;
+  let lockoutUntilMs = 0;
   let sessionIntervalId = null;
   let isSubmitting = false;
 
-  /** Safely read JSON from a Web Storage backend. */
-  function readStorage(key, fallback = null, storage = window.localStorage) {
+  function readStorage(key, fallback = "") {
     try {
-      const raw = storage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
+      const value = window.localStorage.getItem(key);
+      return value !== null ? value : fallback;
     } catch {
       return fallback;
     }
   }
 
-  /** Safely write JSON to a Web Storage backend. */
-  function writeStorage(key, value, storage = window.localStorage) {
+  function writeStorage(key, value) {
     try {
-      storage.setItem(key, JSON.stringify(value));
+      window.localStorage.setItem(key, value);
     } catch {
       // Ignore storage quota or private-mode restrictions.
     }
   }
 
-  function removeStorage(key, storage = window.localStorage) {
+  function removeStorage(key) {
     try {
-      storage.removeItem(key);
+      window.localStorage.removeItem(key);
     } catch {
       // Ignore storage restrictions.
     }
   }
 
-  function bytesToHex(bytes) {
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  }
-
-  function hexToBytes(hex) {
-    const out = new Uint8Array(hex.length / 2);
-    for (let i = 0; i < out.length; i += 1) {
-      out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-    }
-    return out;
-  }
-
-  function generateSaltHex(byteLength = 16) {
-    const bytes = new Uint8Array(byteLength);
-    window.crypto.getRandomValues(bytes);
-    return bytesToHex(bytes);
-  }
-
-  /** Constant-time string comparison to avoid timing leaks. */
-  function constantTimeEqual(a, b) {
-    if (typeof a !== "string" || typeof b !== "string") return false;
-    if (a.length !== b.length) return false;
-    let diff = 0;
-    for (let i = 0; i < a.length; i += 1) {
-      diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-    }
-    return diff === 0;
-  }
-
-  /** Compact pure-JS SHA-256 fallback only when crypto.subtle is unavailable (e.g. file://). */
-  function sha256FallbackHex(ascii) {
-    const rightRotate = (value, amount) =>
-      (value >>> amount) | (value << (32 - amount));
-    const maxWord = 2 ** 32;
-    const words = [];
-    const asciiBitLength = ascii.length * 8;
-    let hash = (sha256FallbackHex.h = sha256FallbackHex.h || []);
-    const k = (sha256FallbackHex.k = sha256FallbackHex.k || []);
-    let primeCounter = k.length;
-    const isComposite = {};
-
-    for (let candidate = 2; primeCounter < 64; candidate += 1) {
-      if (!isComposite[candidate]) {
-        for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
-        hash[primeCounter] = (Math.sqrt(candidate) * maxWord) | 0;
-        k[primeCounter] = (Math.cbrt(candidate) * maxWord) | 0;
-        primeCounter += 1;
-      }
-    }
-
-    let padded = ascii + "\x80";
-    while ((padded.length % 64) - 56) padded += "\x00";
-    for (let i = 0; i < padded.length; i += 1) {
-      const j = padded.charCodeAt(i);
-      words[i >> 2] |= j << (((3 - i) % 4) * 8);
-    }
-    words[words.length] = (asciiBitLength / maxWord) | 0;
-    words[words.length] = asciiBitLength | 0;
-
-    const state = hash.slice(0, 8);
-    for (let j = 0; j < words.length; ) {
-      const w = words.slice(j, (j += 16));
-      const oldState = state.slice(0);
-      for (let i = 0; i < 64; i += 1) {
-        const w15 = w[i - 15];
-        const w2 = w[i - 2];
-        const a = state[0];
-        const e = state[4];
-        const temp1 =
-          state[7] +
-          (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
-          ((e & state[5]) ^ (~e & state[6])) +
-          k[i] +
-          (w[i] =
-            i < 16
-              ? w[i]
-              : (w[i - 16] +
-                  (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
-                  w[i - 7] +
-                  (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) |
-                0);
-        const temp2 =
-          (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
-          ((a & state[1]) ^ (a & state[2]) ^ (state[1] & state[2]));
-        state.unshift((temp1 + temp2) | 0);
-        state.pop();
-        state[4] = (state[4] + temp1) | 0;
-      }
-      for (let i = 0; i < 8; i += 1) state[i] = (state[i] + oldState[i]) | 0;
-    }
-
-    let result = "";
-    for (let i = 0; i < 8; i += 1) {
-      for (let j = 3; j + 1; j -= 1) {
-        const b = (state[i] >> (j * 8)) & 255;
-        result += b.toString(16).padStart(2, "0");
-      }
-    }
-    return result;
-  }
-
-  /** Hash password with PBKDF2-SHA256 via Web Crypto API (or salted SHA-256 fallback). */
-  async function derivePasswordHash(password, saltHex, algoHint = null) {
-    const canUseSubtle = Boolean(window.crypto && window.crypto.subtle);
-    const useSubtle =
-      algoHint === "pbkdf2-sha256"
-        ? canUseSubtle
-        : algoHint === "sha256-iter"
-          ? false
-          : canUseSubtle;
-
-    if (useSubtle) {
-      const enc = new TextEncoder();
-      const keyMaterial = await window.crypto.subtle.importKey(
-        "raw",
-        enc.encode(password),
-        "PBKDF2",
-        false,
-        ["deriveBits"]
-      );
-      const bits = await window.crypto.subtle.deriveBits(
-        {
-          name: "PBKDF2",
-          salt: hexToBytes(saltHex),
-          iterations: SECURITY_CONFIG.pbkdf2Iterations,
-          hash: "SHA-256",
-        },
-        keyMaterial,
-        256
-      );
-      return {
-        algo: "pbkdf2-sha256",
-        hash: bytesToHex(new Uint8Array(bits)),
-      };
-    }
-
-    let digest = `${saltHex}:${password}`;
-    for (let i = 0; i < 500; i += 1) {
-      digest = sha256FallbackHex(`${saltHex}:${digest}`);
-    }
-    return { algo: "sha256-iter", hash: digest };
-  }
-
-  /** Show or hide the global status banner. */
   function showStatus(message, type = "success") {
     statusBanner.textContent = message;
     statusBanner.className = `status-banner is-${type}`;
@@ -255,7 +108,6 @@
     form.querySelectorAll("input").forEach((input) => setFieldError(input, ""));
   }
 
-  /** Reset all password inputs and visibility buttons when switching views. */
   function clearSensitiveInputs() {
     document
       .querySelectorAll('input[name="password"], input[name="confirmPassword"]')
@@ -272,6 +124,7 @@
 
     loginCapsWarning.hidden = true;
     registerCapsWarning.hidden = true;
+    resetCapsWarning.hidden = true;
     updateStrengthMeter("");
   }
 
@@ -352,7 +205,7 @@
       return "";
     },
 
-    registerPassword(value) {
+    strongPassword(value) {
       if (!value) return "Please create a password.";
       if (value.length < 8) return "Password must be at least 8 characters.";
       if (!/[A-Z]/.test(value) || !/\d/.test(value)) {
@@ -361,10 +214,12 @@
       return "";
     },
 
-    registerConfirm(value) {
-      if (!value) return "Please confirm your password.";
-      if (value !== registerPassword.value) return "Passwords do not match.";
-      return "";
+    confirmWith(primaryInput) {
+      return (value) => {
+        if (!value) return "Please confirm your password.";
+        if (value !== primaryInput.value) return "Passwords do not match.";
+        return "";
+      };
     },
 
     terms(checked) {
@@ -411,7 +266,6 @@
 
   function switchView(targetView, { preserveStatus = false } = {}) {
     if (!views[targetView]) return;
-
     if (!preserveStatus) clearStatus();
 
     Object.entries(views).forEach(([name, section]) => {
@@ -422,6 +276,7 @@
       login: "Sign In | My Auth App",
       register: "Create Account | My Auth App",
       forgot: "Reset Password | My Auth App",
+      reset: "Set New Password | My Auth App",
       session: "Dashboard | My Auth App",
     };
     document.title = titles[targetView];
@@ -447,88 +302,62 @@
     });
   }
 
-  /** Brute-force lockout guard helpers. */
-  function getLockoutRemainingMs() {
-    const guard = readStorage(STORAGE_KEYS.loginGuard, null);
-    if (!guard || !guard.lockedUntil) return 0;
-    const remaining = guard.lockedUntil - Date.now();
-    if (remaining <= 0) {
-      removeStorage(STORAGE_KEYS.loginGuard);
-      return 0;
+  /** Call backend JSON API with HttpOnly cookies and CSRF header. */
+  async function apiRequest(url, { method = "GET", body = null } = {}) {
+    if (window.location.protocol === "file:") {
+      throw new Error(
+        "Backend API unavailable over file://. Start the server with: python app.py"
+      );
     }
-    return remaining;
+
+    const headers = {};
+    if (body !== null) {
+      headers["Content-Type"] = "application/json";
+    }
+    if (method !== "GET" && csrfToken) {
+      headers["X-CSRF-Token"] = csrfToken;
+    }
+
+    const response = await window.fetch(url, {
+      method,
+      credentials: "same-origin",
+      headers,
+      body: body !== null ? JSON.stringify(body) : undefined,
+    });
+
+    const data = await response.json().catch(() => ({}));
+    return { ok: response.ok, status: response.status, data };
   }
 
-  function updateLockoutUi() {
-    const remainingMs = getLockoutRemainingMs();
-    if (remainingMs <= 0) {
-      if (lockoutIntervalId) {
-        window.clearInterval(lockoutIntervalId);
-        lockoutIntervalId = null;
+  function stopLockoutTimer() {
+    if (lockoutIntervalId) {
+      window.clearInterval(lockoutIntervalId);
+      lockoutIntervalId = null;
+    }
+    lockoutUntilMs = 0;
+    loginSubmitBtn.disabled = false;
+  }
+
+  function startLockoutCountdown(seconds) {
+    stopLockoutTimer();
+    lockoutUntilMs = Date.now() + seconds * 1000;
+
+    const tick = () => {
+      const remaining = Math.ceil((lockoutUntilMs - Date.now()) / 1000);
+      if (remaining <= 0) {
+        stopLockoutTimer();
+        clearStatus();
+        return;
       }
-      loginSubmitBtn.disabled = false;
-      return false;
-    }
+      loginSubmitBtn.disabled = true;
+      showStatus(
+        `Too many failed attempts. Try again in ${remaining}s.`,
+        "error"
+      );
+    };
 
-    const seconds = Math.ceil(remainingMs / 1000);
-    loginSubmitBtn.disabled = true;
-    showStatus(
-      `Too many failed attempts. Try again in ${seconds}s.`,
-      "error"
-    );
-    return true;
-  }
-
-  function startLockoutCountdown() {
-    if (lockoutIntervalId) window.clearInterval(lockoutIntervalId);
-    updateLockoutUi();
-    lockoutIntervalId = window.setInterval(() => {
-      const active = updateLockoutUi();
-      if (!active) clearStatus();
-    }, 1000);
-  }
-
-  function recordFailedAttempt() {
-    const guard = readStorage(STORAGE_KEYS.loginGuard, { count: 0 });
-    const nextCount = (guard.count || 0) + 1;
-
-    if (nextCount >= SECURITY_CONFIG.maxFailedAttempts) {
-      writeStorage(STORAGE_KEYS.loginGuard, {
-        count: 0,
-        lockedUntil: Date.now() + SECURITY_CONFIG.lockoutMs,
-      });
-      startLockoutCountdown();
-      return true;
-    }
-
-    writeStorage(STORAGE_KEYS.loginGuard, { count: nextCount, lockedUntil: 0 });
-    return false;
-  }
-
-  /** Session management helpers (sessionStorage vs localStorage + TTL). */
-  function saveSession(session) {
-    clearSessionStorage();
-    const target = session.remember
-      ? window.localStorage
-      : window.sessionStorage;
-    writeStorage(STORAGE_KEYS.demoSession, session, target);
-  }
-
-  function clearSessionStorage() {
-    removeStorage(STORAGE_KEYS.demoSession, window.localStorage);
-    removeStorage(STORAGE_KEYS.demoSession, window.sessionStorage);
-  }
-
-  function loadActiveSession() {
-    const local = readStorage(STORAGE_KEYS.demoSession, null, window.localStorage);
-    const temp = readStorage(STORAGE_KEYS.demoSession, null, window.sessionStorage);
-    const session = local || temp;
-
-    if (!session || !session.expiresAt || Date.now() > session.expiresAt) {
-      if (session) clearSessionStorage();
-      return null;
-    }
-    return session;
+    tick();
+    lockoutIntervalId = window.setInterval(tick, 1000);
   }
 
   function formatRemainingTime(ms) {
@@ -549,28 +378,24 @@
     }
   }
 
-  function signOut({ message = "You have been signed out.", type = "success" } = {}) {
+  function renderSession(user, session) {
     stopSessionTimer();
-    clearSessionStorage();
-    clearSensitiveInputs();
-    showStatus(message, type);
-    switchView("login", { preserveStatus: true });
-  }
-
-  function renderSession(session) {
-    stopSessionTimer();
-    sessionUserEl.textContent = `Signed in as ${session.displayName}`;
+    sessionUserEl.textContent = `Signed in as ${user.username} (${user.email})`;
 
     const refreshExpiry = () => {
       const remaining = session.expiresAt - Date.now();
       if (remaining <= 0) {
-        signOut({
-          message: "Session expired for your security. Please sign in again.",
-          type: "error",
-        });
+        stopSessionTimer();
+        csrfToken = "";
+        clearSensitiveInputs();
+        showStatus(
+          "Session expired for your security. Please sign in again.",
+          "error"
+        );
+        switchView("login", { preserveStatus: true });
         return;
       }
-      const mode = session.remember ? "Persistent" : "Tab Session";
+      const mode = session.remember ? "Persistent Cookie" : "Tab Session Cookie";
       sessionExpiryEl.textContent = `${mode} · Expires in ${formatRemainingTime(remaining)}`;
     };
 
@@ -579,31 +404,9 @@
     switchView("session", { preserveStatus: true });
   }
 
-  /** Pre-seed one clearly documented demo user with salted PBKDF2 hash. */
-  async function ensureDemoUserSeeded() {
-    const users = readStorage(STORAGE_KEYS.demoUsers, []);
-    const hasDemo = users.some((u) => u.email === "demo@example.com");
-    if (hasDemo) return;
-
-    const salt = generateSaltHex();
-    const { algo, hash } = await derivePasswordHash("Demo@1234", salt);
-    users.push({
-      username: "demo_user",
-      email: "demo@example.com",
-      salt,
-      hash,
-      algo,
-    });
-    writeStorage(STORAGE_KEYS.demoUsers, users);
-  }
-
-  function wait(ms) {
-    return new Promise((resolve) => window.setTimeout(resolve, ms));
-  }
-
   async function handleLoginSubmit(event) {
     event.preventDefault();
-    if (isSubmitting || updateLockoutUi()) return;
+    if (isSubmitting || lockoutUntilMs > Date.now()) return;
     clearStatus();
 
     loginIdentifier.dataset.touched = "true";
@@ -617,64 +420,49 @@
     setLoading(loginForm, true);
 
     try {
-      await ensureDemoUserSeeded();
-      await wait(450);
+      const { ok, status, data } = await apiRequest("/api/auth/login", {
+        method: "POST",
+        body: {
+          identifier: loginIdentifier.value.trim(),
+          password: loginPassword.value,
+          rememberMe: rememberCheckbox.checked,
+        },
+      });
 
-      const identifier = loginIdentifier.value.trim();
-      const normalized = identifier.toLowerCase();
-      const users = readStorage(STORAGE_KEYS.demoUsers, []);
-      const matchedUser = users.find(
-        (user) =>
-          user.username.toLowerCase() === normalized ||
-          user.email.toLowerCase() === normalized
-      );
-
-      let isAuthenticated = false;
-      if (matchedUser && matchedUser.salt && matchedUser.hash) {
-        const derived = await derivePasswordHash(
-          loginPassword.value,
-          matchedUser.salt,
-          matchedUser.algo
-        );
-        isAuthenticated = constantTimeEqual(derived.hash, matchedUser.hash);
-      }
-
-      if (!isAuthenticated) {
-        const locked = recordFailedAttempt();
-        if (!locked) {
-          showStatus("Invalid username/email or password.", "error");
+      if (!ok) {
+        if (status === 429 && data.retryAfterSeconds) {
+          startLockoutCountdown(Number(data.retryAfterSeconds));
+        } else {
+          showStatus(
+            data.error || "Invalid username/email or password.",
+            "error"
+          );
         }
         loginPassword.value = "";
         loginPassword.focus();
         return;
       }
 
-      removeStorage(STORAGE_KEYS.loginGuard);
+      stopLockoutTimer();
+      csrfToken = data.csrfToken || "";
 
       if (rememberCheckbox.checked) {
-        writeStorage(STORAGE_KEYS.rememberedIdentifier, identifier);
+        writeStorage(STORAGE_KEYS.rememberedIdentifier, loginIdentifier.value.trim());
       } else {
         removeStorage(STORAGE_KEYS.rememberedIdentifier);
       }
 
-      const ttl = rememberCheckbox.checked
-        ? SECURITY_CONFIG.rememberedSessionTtlMs
-        : SECURITY_CONFIG.sessionTtlMs;
-
-      const session = {
-        displayName: `${matchedUser.username} (${matchedUser.email})`,
-        remember: rememberCheckbox.checked,
-        expiresAt: Date.now() + ttl,
-      };
-
-      saveSession(session);
       clearSensitiveInputs();
-      showStatus("Login successful!", "success");
-      renderSession(session);
+      showStatus(data.message || "Login successful!", "success");
+      renderSession(data.user, data.session);
+    } catch (err) {
+      showStatus(err.message || "Unable to reach authentication server.", "error");
     } finally {
       setLoading(loginForm, false);
       isSubmitting = false;
-      updateLockoutUi();
+      if (lockoutUntilMs > Date.now()) {
+        loginSubmitBtn.disabled = true;
+      }
     }
   }
 
@@ -692,8 +480,8 @@
     const checks = [
       validateField(registerUsername, validators.registerUsername),
       validateField(registerEmail, validators.email),
-      validateField(registerPassword, validators.registerPassword),
-      validateField(registerConfirm, validators.registerConfirm),
+      validateField(registerPassword, validators.strongPassword),
+      validateField(registerConfirm, validators.confirmWith(registerPassword)),
       validateField(registerTerms, validators.terms, true),
     ];
     if (checks.some((valid) => !valid)) return;
@@ -702,42 +490,39 @@
     setLoading(registerForm, true);
 
     try {
-      await ensureDemoUserSeeded();
-      await wait(550);
+      const { ok, data } = await apiRequest("/api/auth/register", {
+        method: "POST",
+        body: {
+          username: registerUsername.value.trim(),
+          email: registerEmail.value.trim(),
+          password: registerPassword.value,
+          terms: registerTerms.checked,
+        },
+      });
 
-      const username = registerUsername.value.trim();
-      const email = registerEmail.value.trim().toLowerCase();
-      const users = readStorage(STORAGE_KEYS.demoUsers, []);
-
-      const alreadyExists = users.some(
-        (user) =>
-          user.email.toLowerCase() === email ||
-          user.username.toLowerCase() === username.toLowerCase()
-      );
-
-      if (alreadyExists) {
-        showStatus(
-          "Could not create account with those details. Please try a different username or email.",
-          "error"
-        );
+      if (!ok) {
+        if (data.fields) {
+          if (data.fields.username) setFieldError(registerUsername, data.fields.username);
+          if (data.fields.email) setFieldError(registerEmail, data.fields.email);
+          if (data.fields.password) setFieldError(registerPassword, data.fields.password);
+          if (data.fields.terms) setFieldError(registerTerms, data.fields.terms);
+        }
+        showStatus(data.error || "Could not create account.", "error");
         return;
       }
 
-      const salt = generateSaltHex();
-      const { algo, hash } = await derivePasswordHash(
-        registerPassword.value,
-        salt
-      );
-
-      users.push({ username, email, salt, hash, algo });
-      writeStorage(STORAGE_KEYS.demoUsers, users);
-
+      const createdEmail = registerEmail.value.trim().toLowerCase();
       registerForm.reset();
       clearFormErrors(registerForm);
       clearSensitiveInputs();
-      loginIdentifier.value = email;
-      showStatus("Account created securely! You can now sign in.", "success");
+      loginIdentifier.value = createdEmail;
+      showStatus(
+        data.message || "Account created securely! You can now sign in.",
+        "success"
+      );
       switchView("login", { preserveStatus: true });
+    } catch (err) {
+      showStatus(err.message || "Unable to reach authentication server.", "error");
     } finally {
       setLoading(registerForm, false);
       isSubmitting = false;
@@ -756,33 +541,130 @@
     setLoading(forgotForm, true);
 
     try {
-      await wait(450);
-      const email = forgotEmail.value.trim();
+      const { ok, data } = await apiRequest("/api/auth/forgot-password", {
+        method: "POST",
+        body: { email: forgotEmail.value.trim() },
+      });
+
+      if (!ok) {
+        showStatus(data.error || "Unable to process reset request.", "error");
+        return;
+      }
+
       forgotForm.reset();
       clearFormErrors(forgotForm);
-      showStatus(
-        `If an account exists for ${email}, a reset link has been sent (demo).`,
-        "success"
-      );
+      showStatus(data.message, "success");
       switchView("login", { preserveStatus: true });
+    } catch (err) {
+      showStatus(err.message || "Unable to reach authentication server.", "error");
     } finally {
       setLoading(forgotForm, false);
       isSubmitting = false;
     }
   }
 
+  async function handleResetSubmit(event) {
+    event.preventDefault();
+    if (isSubmitting) return;
+    clearStatus();
+
+    resetPassword.dataset.touched = "true";
+    resetConfirm.dataset.touched = "true";
+
+    const isPwValid = validateField(resetPassword, validators.strongPassword);
+    const isConfirmValid = validateField(
+      resetConfirm,
+      validators.confirmWith(resetPassword)
+    );
+    if (!isPwValid || !isConfirmValid) return;
+
+    isSubmitting = true;
+    setLoading(resetForm, true);
+
+    try {
+      const { ok, data } = await apiRequest("/api/auth/reset-password", {
+        method: "POST",
+        body: {
+          token: pendingResetToken,
+          password: resetPassword.value,
+        },
+      });
+
+      if (!ok) {
+        showStatus(data.error || "Reset link is invalid or expired.", "error");
+        return;
+      }
+
+      pendingResetToken = "";
+      resetForm.reset();
+      clearFormErrors(resetForm);
+      clearSensitiveInputs();
+      showStatus(data.message, "success");
+      switchView("login", { preserveStatus: true });
+    } catch (err) {
+      showStatus(err.message || "Unable to reach authentication server.", "error");
+    } finally {
+      setLoading(resetForm, false);
+      isSubmitting = false;
+    }
+  }
+
+  async function handleLogout({ broadcast = true } = {}) {
+    stopSessionTimer();
+    try {
+      await apiRequest("/api/auth/logout", { method: "POST", body: {} });
+    } catch {
+      // Clear local UI state even if server is offline.
+    }
+    csrfToken = "";
+    clearSensitiveInputs();
+    if (broadcast) {
+      writeStorage(STORAGE_KEYS.logoutSync, String(Date.now()));
+    }
+    showStatus("You have been signed out.", "success");
+    switchView("login", { preserveStatus: true });
+  }
+
+  async function restoreSessionOrResetView() {
+    const params = new URLSearchParams(window.location.search);
+    const resetToken = params.get("reset_token");
+    if (resetToken) {
+      pendingResetToken = resetToken;
+      window.history.replaceState({}, document.title, window.location.pathname);
+      switchView("reset");
+      return;
+    }
+
+    if (window.location.protocol === "file:") {
+      showStatus(
+        "Static preview mode: run `python app.py` and open http://127.0.0.1:8000 for backend auth.",
+        "error"
+      );
+      return;
+    }
+
+    try {
+      const { ok, data } = await apiRequest("/api/auth/me");
+      if (ok && data.user && data.session) {
+        csrfToken = data.csrfToken || "";
+        renderSession(data.user, data.session);
+      }
+    } catch {
+      // Leave user on login view when unauthenticated.
+    }
+  }
+
   function init() {
     initPasswordToggles();
-    ensureDemoUserSeeded();
 
     document.querySelectorAll("[data-switch-view]").forEach((btn) => {
       btn.addEventListener("click", () => {
         clearFormErrors(loginForm);
         clearFormErrors(registerForm);
         clearFormErrors(forgotForm);
+        clearFormErrors(resetForm);
         clearSensitiveInputs();
         switchView(btn.dataset.switchView);
-        updateLockoutUi();
       });
     });
 
@@ -798,32 +680,42 @@
     bindLiveValidation(loginPassword, validators.loginPassword);
     bindLiveValidation(registerUsername, validators.registerUsername);
     bindLiveValidation(registerEmail, validators.email);
-    bindLiveValidation(registerPassword, validators.registerPassword);
-    bindLiveValidation(registerConfirm, validators.registerConfirm);
+    bindLiveValidation(registerPassword, validators.strongPassword);
+    bindLiveValidation(
+      registerConfirm,
+      validators.confirmWith(registerPassword)
+    );
     bindLiveValidation(registerTerms, validators.terms, true);
     bindLiveValidation(forgotEmail, validators.email);
+    bindLiveValidation(resetPassword, validators.strongPassword);
+    bindLiveValidation(resetConfirm, validators.confirmWith(resetPassword));
 
     bindCapsLockIndicator(loginPassword, loginCapsWarning);
     bindCapsLockIndicator(registerPassword, registerCapsWarning);
+    bindCapsLockIndicator(resetPassword, resetCapsWarning);
 
     registerPassword.addEventListener("input", () => {
       updateStrengthMeter(registerPassword.value);
       if (registerConfirm.dataset.touched === "true" || registerConfirm.value) {
-        validateField(registerConfirm, validators.registerConfirm);
+        validateField(registerConfirm, validators.confirmWith(registerPassword));
+      }
+    });
+
+    resetPassword.addEventListener("input", () => {
+      if (resetConfirm.dataset.touched === "true" || resetConfirm.value) {
+        validateField(resetConfirm, validators.confirmWith(resetPassword));
       }
     });
 
     loginForm.addEventListener("submit", handleLoginSubmit);
     registerForm.addEventListener("submit", handleRegisterSubmit);
     forgotForm.addEventListener("submit", handleForgotSubmit);
-
-    logoutBtn.addEventListener("click", () => signOut());
+    resetForm.addEventListener("submit", handleResetSubmit);
+    logoutBtn.addEventListener("click", () => handleLogout({ broadcast: true }));
 
     window.addEventListener("storage", (event) => {
-      if (event.key === STORAGE_KEYS.demoSession && !event.newValue) {
-        if (!views.session.hidden) {
-          signOut({ message: "Signed out in another tab.", type: "success" });
-        }
+      if (event.key === STORAGE_KEYS.logoutSync && !views.session.hidden) {
+        handleLogout({ broadcast: false });
       }
     });
 
@@ -833,14 +725,7 @@
       rememberCheckbox.checked = true;
     }
 
-    if (getLockoutRemainingMs() > 0) {
-      startLockoutCountdown();
-    }
-
-    const activeSession = loadActiveSession();
-    if (activeSession) {
-      renderSession(activeSession);
-    }
+    restoreSessionOrResetView();
   }
 
   init();

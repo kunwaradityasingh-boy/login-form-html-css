@@ -9,6 +9,14 @@ Thumbs.db
 .env.*
 !.env.example
 
+# Python & Local SQLite Database
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/
+*.db
+*.sqlite*
+
 # Dependencies & Build outputs (for future tooling)
 node_modules/
 dist/

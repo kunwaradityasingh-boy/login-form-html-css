@@ -1,0 +1,41 @@
+"""Application configuration loaded from environment or local .env file."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _load_dotenv(env_path: Path) -> None:
+    """Parse simple KEY=VALUE pairs from .env without overriding real env vars."""
+    if not env_path.is_file():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        os.environ.setdefault(key, value)
+
+
+_load_dotenv(BASE_DIR / ".env")
+
+HOST: str = os.environ.get("AUTH_HOST", "127.0.0.1")
+PORT: int = int(os.environ.get("AUTH_PORT", "8000"))
+DB_PATH: Path = Path(os.environ.get("AUTH_DB_PATH", str(BASE_DIR / "data" / "auth.db")))
+IS_HTTPS: bool = os.environ.get("AUTH_HTTPS", "false").lower() == "true"
+
+SESSION_TTL_SECONDS: int = int(os.environ.get("SESSION_TTL_SECONDS", str(15 * 60)))
+REMEMBER_SESSION_TTL_SECONDS: int = int(
+    os.environ.get("REMEMBER_SESSION_TTL_SECONDS", str(24 * 60 * 60))
+)
+RESET_TOKEN_TTL_SECONDS: int = int(
+    os.environ.get("RESET_TOKEN_TTL_SECONDS", str(15 * 60))
+)
+
+MAX_FAILED_ATTEMPTS: int = int(os.environ.get("MAX_FAILED_ATTEMPTS", "5"))
+LOCKOUT_SECONDS: int = int(os.environ.get("LOCKOUT_SECONDS", "30"))
