@@ -2,37 +2,315 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Login | My Auth App</title>
-    <link rel="stylesheet" href="css/style.css" />
+    <meta
+      name="description"
+      content="Responsive, accessible authentication UI with Login, Registration, and Password Reset flows."
+    />
+    <meta name="theme-color" content="#1a1a2e" />
+    <title>Sign In | My Auth App</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ffffff'%3E%3Cpath d='M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 5a3 3 0 0 1 6 0v3H9V7z'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <link
       href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css"
       rel="stylesheet"
     />
+    <link rel="stylesheet" href="css/style.css" />
+    <script src="js/main.js" defer></script>
   </head>
 
   <body>
-    <div class="wrapper">
-      <form action="">
-        <h1>Login</h1>
-        <div class="input-box">
-          <input type="text" placeholder="Username" required />
-          <i class="bx bxs-user"></i>
+    <main class="wrapper">
+      <div
+        id="form-status"
+        class="status-banner"
+        role="status"
+        aria-live="polite"
+        hidden
+      ></div>
+
+      <!-- Login View -->
+      <section id="login-view" class="auth-view" aria-labelledby="login-heading">
+        <h1 id="login-heading">Login</h1>
+        <form id="login-form" novalidate>
+          <div class="field-group">
+            <label class="sr-only" for="login-identifier">Username or Email</label>
+            <div class="input-box">
+              <input
+                id="login-identifier"
+                name="identifier"
+                type="text"
+                placeholder="Username or Email"
+                autocomplete="username"
+                aria-describedby="login-identifier-error"
+                required
+              />
+              <i class="bx bxs-user input-icon" aria-hidden="true"></i>
+            </div>
+            <p class="field-error" id="login-identifier-error" role="alert"></p>
+          </div>
+
+          <div class="field-group">
+            <label class="sr-only" for="login-password">Password</label>
+            <div class="input-box">
+              <input
+                id="login-password"
+                name="password"
+                type="password"
+                placeholder="Password"
+                autocomplete="current-password"
+                aria-describedby="login-password-error"
+                required
+              />
+              <button
+                type="button"
+                class="toggle-password"
+                data-target="login-password"
+                aria-label="Show password"
+                aria-pressed="false"
+              >
+                <i class="bx bx-show" aria-hidden="true"></i>
+              </button>
+            </div>
+            <p class="field-error" id="login-password-error" role="alert"></p>
+          </div>
+
+          <div class="remember-forgot">
+            <label for="remember-me">
+              <input id="remember-me" name="remember" type="checkbox" />
+              Remember me
+            </label>
+            <button type="button" class="link-btn" data-switch-view="forgot">
+              Forgot password?
+            </button>
+          </div>
+
+          <button type="submit" class="btn">
+            <span class="btn-text">Login</span>
+            <span class="btn-spinner" aria-hidden="true"></span>
+          </button>
+
+          <div class="switch-link">
+            <p>
+              Don't have an account?
+              <button
+                type="button"
+                class="link-btn strong"
+                data-switch-view="register"
+              >
+                Register now
+              </button>
+            </p>
+          </div>
+        </form>
+      </section>
+
+      <!-- Register View -->
+      <section
+        id="register-view"
+        class="auth-view"
+        aria-labelledby="register-heading"
+        hidden
+      >
+        <h1 id="register-heading">Create Account</h1>
+        <form id="register-form" novalidate>
+          <div class="field-group">
+            <label class="sr-only" for="register-username">Username</label>
+            <div class="input-box">
+              <input
+                id="register-username"
+                name="username"
+                type="text"
+                placeholder="Username"
+                autocomplete="username"
+                aria-describedby="register-username-error"
+                required
+              />
+              <i class="bx bxs-user input-icon" aria-hidden="true"></i>
+            </div>
+            <p class="field-error" id="register-username-error" role="alert"></p>
+          </div>
+
+          <div class="field-group">
+            <label class="sr-only" for="register-email">Email Address</label>
+            <div class="input-box">
+              <input
+                id="register-email"
+                name="email"
+                type="email"
+                placeholder="Email Address"
+                autocomplete="email"
+                aria-describedby="register-email-error"
+                required
+              />
+              <i class="bx bxs-envelope input-icon" aria-hidden="true"></i>
+            </div>
+            <p class="field-error" id="register-email-error" role="alert"></p>
+          </div>
+
+          <div class="field-group">
+            <label class="sr-only" for="register-password">Password</label>
+            <div class="input-box">
+              <input
+                id="register-password"
+                name="password"
+                type="password"
+                placeholder="Create Password"
+                autocomplete="new-password"
+                aria-describedby="register-password-error password-strength-text"
+                required
+              />
+              <button
+                type="button"
+                class="toggle-password"
+                data-target="register-password"
+                aria-label="Show password"
+                aria-pressed="false"
+              >
+                <i class="bx bx-show" aria-hidden="true"></i>
+              </button>
+            </div>
+            <div class="strength-meter" id="strength-meter" hidden>
+              <div class="strength-track" aria-hidden="true">
+                <div class="strength-fill" id="strength-fill"></div>
+              </div>
+              <span class="strength-label" id="password-strength-text"></span>
+            </div>
+            <p class="field-error" id="register-password-error" role="alert"></p>
+          </div>
+
+          <div class="field-group">
+            <label class="sr-only" for="register-confirm">Confirm Password</label>
+            <div class="input-box">
+              <input
+                id="register-confirm"
+                name="confirmPassword"
+                type="password"
+                placeholder="Confirm Password"
+                autocomplete="new-password"
+                aria-describedby="register-confirm-error"
+                required
+              />
+              <button
+                type="button"
+                class="toggle-password"
+                data-target="register-confirm"
+                aria-label="Show password"
+                aria-pressed="false"
+              >
+                <i class="bx bx-show" aria-hidden="true"></i>
+              </button>
+            </div>
+            <p class="field-error" id="register-confirm-error" role="alert"></p>
+          </div>
+
+          <div class="terms-row">
+            <label for="register-terms">
+              <input id="register-terms" name="terms" type="checkbox" required />
+              I agree to the Terms &amp; Privacy Policy
+            </label>
+            <p class="field-error" id="register-terms-error" role="alert"></p>
+          </div>
+
+          <button type="submit" class="btn">
+            <span class="btn-text">Create Account</span>
+            <span class="btn-spinner" aria-hidden="true"></span>
+          </button>
+
+          <div class="switch-link">
+            <p>
+              Already have an account?
+              <button
+                type="button"
+                class="link-btn strong"
+                data-switch-view="login"
+              >
+                Login
+              </button>
+            </p>
+          </div>
+        </form>
+      </section>
+
+      <!-- Forgot Password View -->
+      <section
+        id="forgot-view"
+        class="auth-view"
+        aria-labelledby="forgot-heading"
+        hidden
+      >
+        <h1 id="forgot-heading">Reset Password</h1>
+        <p class="view-subtitle">
+          Enter your registered email address and we will send password reset
+          instructions.
+        </p>
+        <form id="forgot-form" novalidate>
+          <div class="field-group">
+            <label class="sr-only" for="forgot-email">Email Address</label>
+            <div class="input-box">
+              <input
+                id="forgot-email"
+                name="email"
+                type="email"
+                placeholder="Email Address"
+                autocomplete="email"
+                aria-describedby="forgot-email-error"
+                required
+              />
+              <i class="bx bxs-envelope input-icon" aria-hidden="true"></i>
+            </div>
+            <p class="field-error" id="forgot-email-error" role="alert"></p>
+          </div>
+
+          <button type="submit" class="btn">
+            <span class="btn-text">Send Reset Link</span>
+            <span class="btn-spinner" aria-hidden="true"></span>
+          </button>
+
+          <div class="switch-link">
+            <p>
+              Remembered your password?
+              <button
+                type="button"
+                class="link-btn strong"
+                data-switch-view="login"
+              >
+                Back to Login
+              </button>
+            </p>
+          </div>
+        </form>
+      </section>
+
+      <!-- Authenticated Demo Session View -->
+      <section
+        id="session-view"
+        class="auth-view session-card"
+        aria-labelledby="session-heading"
+        hidden
+      >
+        <div class="session-badge" aria-hidden="true">
+          <i class="bx bxs-check-shield"></i>
         </div>
-        <div class="input-box">
-          <input type="password" placeholder="Password" placeholder="Password" autocomplete="current-password" required />
-          <i class="bx bxs-lock-alt"></i>
-        </div>
-        <div class="remember-forgot">
-          <label><input type="checkbox" /> Remember me</label>
-          <a href="#">Forgot password?</a>
-        </div>
-        <button type="submit" class="btn">Login</button>
-        <div class="register-link">
-          <p>Don't have an account? <a href="#">Register now</a></p>
-        </div>
-      </form>
-    </div>
+        <h1 id="session-heading">Welcome Back</h1>
+        <p class="session-user" id="session-user"></p>
+        <p class="session-note">
+          You are signed in to the frontend demo session. Connect a backend or
+          auth provider (Firebase / Supabase) for production authentication.
+        </p>
+        <button type="button" id="logout-btn" class="btn">
+          <span class="btn-text">Sign Out</span>
+        </button>
+      </section>
+    </main>
   </body>
 </html>
