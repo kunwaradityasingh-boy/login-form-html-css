@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import http.cookiejar
 import json
+import os
 import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -18,6 +20,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from desktop_app import resolve_app_paths
 from server.app import create_server
 from server.db import Database
 from server.migrations import MIGRATIONS
@@ -520,10 +523,18 @@ class Phase5ProductReliabilityTests(unittest.TestCase):
         self.assertIn("has_database_url", env_rep)
         self.assertIn("smtp_configured", env_rep)
 
-        # 2. Desktop SHA-256 manifest builder generates valid hex digests
+        # 2. Desktop SHA-256 manifest & frozen persistent DB resolution
         sums = compute_sha256_manifest([Path(__file__).resolve().parent.parent / "desktop_app.py"])
         self.assertEqual(len(sums), 1)
         self.assertRegex(sums[0], r"^[0-9a-f]{64}\s+desktop_app\.py$")
+
+        with tempfile.TemporaryDirectory() as fake_meipass, tempfile.TemporaryDirectory() as fake_local:
+            with patch.object(sys, "frozen", True, create=True), patch.object(
+                sys, "_MEIPASS", fake_meipass, create=True
+            ), patch.dict(os.environ, {"LOCALAPPDATA": fake_local}):
+                static_root, db_path = resolve_app_paths()
+                self.assertEqual(static_root, Path(fake_meipass))
+                self.assertEqual(db_path, Path(fake_local) / "WorkspaceOS" / "data" / "auth.db")
 
         # 3. Email verification lifecycle + Self-service account deletion
         op, csrf = self._register_and_login("del_user", "del_user@example.com")

@@ -7,6 +7,10 @@
 
 ![Workspace OS Preview](assets/preview.jpg)
 
+| Auth & Editorial Split Canvas | Phone Camera QR -> Live Mobile OTP |
+|---|---|
+| ![Workspace OS Auth](assets/preview.jpg) | ![Mobile QR Live OTP](assets/mobile_otp_preview.jpg) |
+
 A 100% free, zero-dependency, security-hardened full-stack web application combining **FinTech Expense & Budget Analytics (`FinTrack`)**, **Kanban Issue Tracking (`TaskBoard`)**, and a **Zero-Knowledge Cybersecurity Center (`Security`)** behind a production-grade authentication engine.
 
 ---
@@ -96,7 +100,7 @@ login-form-html-css/
 ## 🚀 Running Locally, Desktop Mode & Verification
 
 1. **Web Mode:** Run `python app.py` and open `http://127.0.0.1:8000`.
-2. **Desktop App Mode:** Run `python desktop_app.py` (or create a one-click Desktop shortcut + SHA-256 manifest via `python scripts/build_desktop.py`).
+2. **Desktop App Mode:** Run `python desktop_app.py` (or build standalone `dist/WorkspaceOS.exe` + Desktop launcher & `dist/SHA256SUMS.txt` via `python scripts/build_desktop.py --build-exe`).
 3. **Production Env Check:** Run `python scripts/check_prod_env.py`.
 4. **Full Verification Suite:** Run `python scripts/verify.py`.
 

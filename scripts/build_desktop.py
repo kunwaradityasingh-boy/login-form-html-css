@@ -51,6 +51,9 @@ def write_checksum_manifest() -> Path:
         *sorted((ROOT / "js").glob("*.js")),
         *sorted((ROOT / "server").glob("*.py")),
     ]
+    exe_path = DIST_DIR / "WorkspaceOS.exe"
+    if exe_path.is_file():
+        files.append(exe_path)
     manifest_path = DIST_DIR / "SHA256SUMS.txt"
     manifest_path.write_text("\n".join(compute_sha256_manifest(files)) + "\n", encoding="utf-8")
     return manifest_path
@@ -71,12 +74,10 @@ def main() -> int:
     print(f"[OK] SHA-256 manifest written : {manifest}")
 
     if args.build_exe:
-        pyinstaller = shutil.which("pyinstaller")
-        if not pyinstaller:
-            print("[WARN] PyInstaller not installed. Run: pip install pyinstaller")
-            return 1
         cmd = [
-            pyinstaller,
+            sys.executable,
+            "-m",
+            "PyInstaller",
             "--noconfirm",
             "--onefile",
             "--windowed",
@@ -91,7 +92,14 @@ def main() -> int:
             str(ROOT / "desktop_app.py"),
         ]
         subprocess.run(cmd, cwd=str(ROOT), check=True)
-        print(f"[OK] Standalone EXE built inside: {DIST_DIR}")
+        exe_out = DIST_DIR / "WorkspaceOS.exe"
+        if exe_out.is_file():
+            desktop_exe = Path.home() / "Desktop" / "WorkspaceOS.exe"
+            shutil.copy2(exe_out, desktop_exe)
+            manifest = write_checksum_manifest()
+            print(f"[OK] Standalone EXE built     : {exe_out}")
+            print(f"[OK] Copied EXE to Desktop    : {desktop_exe}")
+            print(f"[OK] Updated SHA-256 manifest : {manifest}")
     return 0
 
 
