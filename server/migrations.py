@@ -221,6 +221,24 @@ DROP INDEX IF EXISTS idx_security_audit_user_created;
 DROP INDEX IF EXISTS idx_sessions_user_id;
 """
 
+_V3_BILL_IDEMPOTENCY_SQL = """
+CREATE TABLE IF NOT EXISTS recurring_bill_logs (
+    bill_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    month TEXT NOT NULL,
+    transaction_id INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (bill_id, month),
+    FOREIGN KEY (bill_id) REFERENCES recurring_bills(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE CASCADE
+);
+"""
+
+_V3_DOWN_SQL = """
+DROP TABLE IF EXISTS recurring_bill_logs;
+"""
+
 
 @dataclass(frozen=True)
 class Migration:
@@ -284,6 +302,14 @@ MIGRATIONS: tuple[Migration, ...] = (
         down_postgres=_V2_DOWN_SQL,
         sqlite_pre_hook=_v2_sqlite_hook,
         postgres_pre_hook=_v2_postgres_hook,
+    ),
+    Migration(
+        version=3,
+        name="recurring_bill_idempotency",
+        up_sqlite=_V3_BILL_IDEMPOTENCY_SQL,
+        up_postgres=_V3_BILL_IDEMPOTENCY_SQL,
+        down_sqlite=_V3_DOWN_SQL,
+        down_postgres=_V3_DOWN_SQL,
     ),
 )
 

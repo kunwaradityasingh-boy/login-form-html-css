@@ -10,13 +10,13 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta
       name="description"
-      content="FinTrack & Workspace OS — Expense Tracker, Kanban TaskBoard, and Zero-Knowledge Security Center."
+      content="Workspace OS — Personal finance ledger, Kanban project board, and account security center."
     />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Workspace OS — FinTrack, TaskBoard & Security Center" />
     <meta
       property="og:description"
-      content="Zero-dependency full-stack FinTech, Kanban, and Cybersecurity web platform built with Python, SQLite, and Web Crypto AES-256-GCM."
+      content="Personal finance analytics, Kanban issue tracking, TOTP 2FA, and encrypted vault notes in one quiet workspace."
     />
     <meta property="og:url" content="https://login-form-html-css.onrender.com" />
     <meta
@@ -24,17 +24,17 @@
       content="https://login-form-html-css.onrender.com/assets/preview.jpg"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#f4f5f7" />
+    <meta name="theme-color" content="#f6f5f1" />
     <title>Sign In | Workspace OS</title>
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23111827'%3E%3Crect x='3' y='3' width='18' height='18' rx='4'/%3E%3Cpath d='M8 12h8M12 8v8' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%230f766e'%3E%3Crect x='2' y='2' width='20' height='20' rx='5'/%3E%3Cpath d='M7 9l2.5 7L12 10.5 14.5 16 17 9' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/style.css" />
@@ -45,530 +45,572 @@
   </head>
 
   <body>
-    <!-- Split-Screen SaaS Auth Shell -->
+    <!-- Editorial Warm-Stone Auth Layout -->
     <main class="auth-layout" id="auth-shell">
-      <aside class="auth-aside" aria-label="Platform Overview">
-        <div class="aside-brand">
-          <span class="brand-mark" aria-hidden="true">W</span>
-          <span class="brand-name">Workspace OS</span>
+      <aside class="auth-aside" aria-label="Workspace overview">
+        <div class="aside-top">
+          <div class="aside-brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 7l3.5 10L12 9.5 15.5 17 19 7" />
+              </svg>
+            </span>
+            <span class="brand-name">Workspace OS</span>
+          </div>
+          <span class="aside-tag">v2.2</span>
         </div>
 
         <div class="aside-copy">
-          <h2>Private tools for personal finance, tasks, and security.</h2>
-          <p>
-            Built with local-first SQLite storage, salted scrypt authentication,
-            RFC 6238 two-factor security, and client-side AES-GCM encryption.
+          <p class="aside-eyebrow">Personal Operating System</p>
+          <h2>One quiet place for your money, work, and keys.</h2>
+          <p class="aside-lead">
+            Track monthly cashflow to the exact paisa, move tasks across a clean board,
+            and lock your account behind authenticator 2FA and client-side encryption.
           </p>
-          <ul class="aside-list">
-            <li>HttpOnly session cookies &amp; strict CSRF validation</li>
-            <li>Server-side sliding-window rate limiting &amp; lockout</li>
-            <li>FinTrack Ledger, Kanban TaskBoard &amp; Security Vault</li>
-          </ul>
+
+          <div class="aside-preview" aria-hidden="true">
+            <div class="preview-head">
+              <span>Monthly Snapshot</span>
+              <span class="mono preview-pill">Dec 2026</span>
+            </div>
+            <div class="preview-metrics">
+              <div>
+                <span>Inflow</span>
+                <strong class="mono">₹73,500</strong>
+              </div>
+              <div>
+                <span>Outflow</span>
+                <strong class="mono">₹23,400</strong>
+              </div>
+              <div>
+                <span>Savings</span>
+                <strong class="mono preview-accent">68.2%</strong>
+              </div>
+            </div>
+            <div class="preview-divider"></div>
+            <div class="preview-row">
+              <span>Authenticator 2FA</span>
+              <span class="preview-ok">Verified</span>
+            </div>
+            <div class="preview-row">
+              <span>Encrypted Vault</span>
+              <span class="mono">AES-256-GCM</span>
+            </div>
+          </div>
         </div>
 
-        <p class="aside-footer">Local-first architecture · Zero third-party trackers</p>
+        <p class="aside-footer">Built for clarity · Private by design</p>
       </aside>
 
       <section class="auth-panel" aria-live="polite">
-        <div
-          id="form-status"
-          class="status-banner"
-          role="status"
-          aria-live="polite"
-          hidden
-        ></div>
+        <div class="auth-card">
+          <div
+            id="form-status"
+            class="status-banner"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></div>
 
-        <!-- Login View -->
-        <section id="login-view" class="auth-view" aria-labelledby="login-heading">
-          <div class="auth-head">
-            <h1 id="login-heading">Sign in</h1>
-            <p class="auth-sub">Enter your credentials to access your workspace.</p>
-          </div>
-
-          <form id="login-form" novalidate>
-            <div class="field-group">
-              <label class="field-label" for="login-identifier">Username or Email</label>
-              <div class="input-box">
-                <input
-                  id="login-identifier"
-                  name="identifier"
-                  type="text"
-                  placeholder="you@example.com"
-                  autocomplete="username"
-                  maxlength="254"
-                  aria-describedby="login-identifier-error"
-                  required
-                />
-              </div>
-              <p class="field-error" id="login-identifier-error" role="alert"></p>
+          <!-- Login View -->
+          <section id="login-view" class="auth-view" aria-labelledby="login-heading">
+            <div class="auth-head">
+              <h1 id="login-heading">Welcome back</h1>
+              <p class="auth-sub">Sign in to open FinTrack, TaskBoard, and Security.</p>
             </div>
 
-            <div class="field-group">
-              <div class="label-row">
-                <label class="field-label" for="login-password">Password</label>
-                <button type="button" class="link-btn" data-switch-view="forgot">
-                  Forgot password?
-                </button>
-              </div>
-              <div class="input-box">
-                <input
-                  id="login-password"
-                  name="password"
-                  type="password"
-                  placeholder="Enter your password"
-                  autocomplete="current-password"
-                  maxlength="128"
-                  aria-describedby="login-password-error login-caps-warning"
-                  required
-                />
-                <button
-                  type="button"
-                  class="toggle-password"
-                  data-target="login-password"
-                  aria-label="Show password"
-                  aria-pressed="false"
-                >
-                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
-                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
-                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                    <line x1="2" y1="2" x2="22" y2="22" />
-                  </svg>
-                </button>
-              </div>
-              <p class="caps-warning" id="login-caps-warning" hidden>Caps Lock is on</p>
-              <p class="field-error" id="login-password-error" role="alert"></p>
-            </div>
-
-            <div class="remember-row">
-              <label for="remember-me">
-                <input id="remember-me" name="remember" type="checkbox" />
-                Keep me signed in for 24 hours
-              </label>
-            </div>
-
-            <button type="submit" class="btn" id="login-submit-btn">
-              <span class="btn-text">Sign in</span>
-              <span class="btn-spinner" aria-hidden="true"></span>
-            </button>
-
-            <div id="demo-box" class="demo-box" hidden>
-              <span>Demo account: <code>demo@example.com</code></span>
-              <button type="button" class="demo-fill-btn" id="fill-demo-btn">
-                Fill Demo
-              </button>
-            </div>
-
-            <div class="switch-link">
-              <p>
-                New to Workspace OS?
-                <button type="button" class="link-btn strong" data-switch-view="register">
-                  Create an account
-                </button>
-              </p>
-            </div>
-          </form>
-        </section>
-
-        <!-- Two-Factor Authentication View -->
-        <section
-          id="mfa-view"
-          class="auth-view"
-          aria-labelledby="mfa-heading"
-          hidden
-        >
-          <div class="auth-head">
-            <h1 id="mfa-heading">Two-factor verification</h1>
-            <p class="auth-sub">
-              Enter the 6-digit code from your authenticator app or a backup recovery code.
-            </p>
-          </div>
-
-          <form id="mfa-form" novalidate>
-            <div class="field-group">
-              <label class="field-label" for="mfa-code">Verification Code</label>
-              <div class="input-box">
-                <input
-                  id="mfa-code"
-                  name="mfaCode"
-                  type="text"
-                  inputmode="text"
-                  autocomplete="one-time-code"
-                  maxlength="12"
-                  placeholder="123456 or ABCD-EFGH"
-                  aria-describedby="mfa-code-error"
-                  required
-                />
-              </div>
-              <p class="field-error" id="mfa-code-error" role="alert"></p>
-            </div>
-
-            <button type="submit" class="btn">
-              <span class="btn-text">Verify &amp; Sign in</span>
-              <span class="btn-spinner" aria-hidden="true"></span>
-            </button>
-
-            <div class="switch-link">
-              <p>
-                <button type="button" class="link-btn strong" data-switch-view="login">
-                  Back to Sign in
-                </button>
-              </p>
-            </div>
-          </form>
-        </section>
-
-        <!-- Register View -->
-        <section
-          id="register-view"
-          class="auth-view"
-          aria-labelledby="register-heading"
-          hidden
-        >
-          <div class="auth-head">
-            <h1 id="register-heading">Create account</h1>
-            <p class="auth-sub">Set up your private workspace in a few seconds.</p>
-          </div>
-
-          <form id="register-form" novalidate>
-            <div class="field-group">
-              <label class="field-label" for="register-username">Username</label>
-              <div class="input-box">
-                <input
-                  id="register-username"
-                  name="username"
-                  type="text"
-                  placeholder="e.g. aditya_dev"
-                  autocomplete="username"
-                  maxlength="30"
-                  aria-describedby="register-username-error"
-                  required
-                />
-              </div>
-              <p class="field-error" id="register-username-error" role="alert"></p>
-            </div>
-
-            <div class="field-group">
-              <label class="field-label" for="register-email">Email Address</label>
-              <div class="input-box">
-                <input
-                  id="register-email"
-                  name="email"
-                  type="email"
-                  placeholder="you@example.com"
-                  autocomplete="email"
-                  maxlength="254"
-                  aria-describedby="register-email-error"
-                  required
-                />
-              </div>
-              <p class="field-error" id="register-email-error" role="alert"></p>
-            </div>
-
-            <div class="field-group">
-              <label class="field-label" for="register-password">Password</label>
-              <div class="input-box">
-                <input
-                  id="register-password"
-                  name="password"
-                  type="password"
-                  placeholder="8+ chars, 1 uppercase, 1 number"
-                  autocomplete="new-password"
-                  maxlength="128"
-                  aria-describedby="register-password-error password-strength-text register-caps-warning"
-                  required
-                />
-                <button
-                  type="button"
-                  class="toggle-password"
-                  data-target="register-password"
-                  aria-label="Show password"
-                  aria-pressed="false"
-                >
-                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
-                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
-                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                    <line x1="2" y1="2" x2="22" y2="22" />
-                  </svg>
-                </button>
-              </div>
-              <p class="caps-warning" id="register-caps-warning" hidden>Caps Lock is on</p>
-              <div class="strength-meter" id="strength-meter" hidden>
-                <div class="strength-track" aria-hidden="true">
-                  <div class="strength-fill" id="strength-fill"></div>
+            <form id="login-form" novalidate>
+              <div class="field-group">
+                <label class="field-label" for="login-identifier">Username or email</label>
+                <div class="input-box">
+                  <input
+                    id="login-identifier"
+                    name="identifier"
+                    type="text"
+                    placeholder="you@example.com"
+                    autocomplete="username"
+                    maxlength="254"
+                    aria-describedby="login-identifier-error"
+                    required
+                  />
                 </div>
-                <span class="strength-label" id="password-strength-text"></span>
+                <p class="field-error" id="login-identifier-error" role="alert"></p>
               </div>
-              <p class="field-error" id="register-password-error" role="alert"></p>
-            </div>
 
-            <div class="field-group">
-              <label class="field-label" for="register-confirm">Confirm Password</label>
-              <div class="input-box">
-                <input
-                  id="register-confirm"
-                  name="confirmPassword"
-                  type="password"
-                  placeholder="Re-enter password"
-                  autocomplete="new-password"
-                  maxlength="128"
-                  aria-describedby="register-confirm-error"
-                  required
-                />
-                <button
-                  type="button"
-                  class="toggle-password"
-                  data-target="register-confirm"
-                  aria-label="Show password"
-                  aria-pressed="false"
-                >
-                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
-                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
-                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                    <line x1="2" y1="2" x2="22" y2="22" />
-                  </svg>
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="field-label" for="login-password">Password</label>
+                  <button type="button" class="link-btn" data-switch-view="forgot">
+                    Forgot password?
+                  </button>
+                </div>
+                <div class="input-box">
+                  <input
+                    id="login-password"
+                    name="password"
+                    type="password"
+                    placeholder="Enter your password"
+                    autocomplete="current-password"
+                    maxlength="128"
+                    aria-describedby="login-password-error login-caps-warning"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="toggle-password"
+                    data-target="login-password"
+                    aria-label="Show password"
+                    aria-pressed="false"
+                  >
+                    <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                    <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                      <line x1="2" y1="2" x2="22" y2="22" />
+                    </svg>
+                  </button>
+                </div>
+                <p class="caps-warning" id="login-caps-warning" hidden>Caps Lock is on</p>
+                <p class="field-error" id="login-password-error" role="alert"></p>
+              </div>
+
+              <div class="remember-row">
+                <label for="remember-me">
+                  <input id="remember-me" name="remember" type="checkbox" />
+                  Keep me signed in for 24 hours
+                </label>
+              </div>
+
+              <button type="submit" class="btn" id="login-submit-btn">
+                <span class="btn-text">Continue</span>
+                <span class="btn-spinner" aria-hidden="true"></span>
+              </button>
+
+              <div id="demo-box" class="demo-box" hidden>
+                <span>Quick preview: <code>demo@example.com</code></span>
+                <button type="button" class="demo-fill-btn" id="fill-demo-btn">
+                  Fill Demo
                 </button>
               </div>
-              <p class="field-error" id="register-confirm-error" role="alert"></p>
-            </div>
 
-            <div class="terms-row">
-              <label for="register-terms">
-                <input id="register-terms" name="terms" type="checkbox" required />
-                I agree to the Terms &amp; Privacy Policy
-              </label>
-              <p class="field-error" id="register-terms-error" role="alert"></p>
-            </div>
+              <div class="switch-link">
+                <p>
+                  New here?
+                  <button type="button" class="link-btn strong" data-switch-view="register">
+                    Create an account
+                  </button>
+                </p>
+              </div>
+            </form>
+          </section>
 
-            <button type="submit" class="btn">
-              <span class="btn-text">Create account</span>
-              <span class="btn-spinner" aria-hidden="true"></span>
-            </button>
-
-            <div class="switch-link">
-              <p>
-                Already have an account?
-                <button type="button" class="link-btn strong" data-switch-view="login">
-                  Sign in
-                </button>
+          <!-- Two-Factor Authentication View -->
+          <section
+            id="mfa-view"
+            class="auth-view"
+            aria-labelledby="mfa-heading"
+            hidden
+          >
+            <div class="auth-head">
+              <h1 id="mfa-heading">Two-factor check</h1>
+              <p class="auth-sub">
+                Enter the 6-digit code from your authenticator app or a recovery code.
               </p>
             </div>
-          </form>
-        </section>
 
-        <!-- Forgot Password View -->
-        <section
-          id="forgot-view"
-          class="auth-view"
-          aria-labelledby="forgot-heading"
-          hidden
-        >
-          <div class="auth-head">
-            <h1 id="forgot-heading">Reset password</h1>
-            <p class="auth-sub">
-              Enter your registered email to receive a one-time reset link.
-            </p>
-          </div>
-          <form id="forgot-form" novalidate>
-            <div class="field-group">
-              <label class="field-label" for="forgot-email">Email Address</label>
-              <div class="input-box">
-                <input
-                  id="forgot-email"
-                  name="email"
-                  type="email"
-                  placeholder="you@example.com"
-                  autocomplete="email"
-                  maxlength="254"
-                  aria-describedby="forgot-email-error"
-                  required
-                />
+            <form id="mfa-form" novalidate>
+              <div class="field-group">
+                <label class="field-label" for="mfa-code">Verification code</label>
+                <div class="input-box">
+                  <input
+                    id="mfa-code"
+                    name="mfaCode"
+                    type="text"
+                    inputmode="text"
+                    autocomplete="one-time-code"
+                    maxlength="12"
+                    placeholder="123456 or ABCD-EFGH"
+                    aria-describedby="mfa-code-error"
+                    required
+                  />
+                </div>
+                <p class="field-error" id="mfa-code-error" role="alert"></p>
               </div>
-              <p class="field-error" id="forgot-email-error" role="alert"></p>
+
+              <button type="submit" class="btn">
+                <span class="btn-text">Verify &amp; sign in</span>
+                <span class="btn-spinner" aria-hidden="true"></span>
+              </button>
+
+              <div class="switch-link">
+                <p>
+                  <button type="button" class="link-btn strong" data-switch-view="login">
+                    Back to Sign in
+                  </button>
+                </p>
+              </div>
+            </form>
+          </section>
+
+          <!-- Register View -->
+          <section
+            id="register-view"
+            class="auth-view"
+            aria-labelledby="register-heading"
+            hidden
+          >
+            <div class="auth-head">
+              <h1 id="register-heading">Create your account</h1>
+              <p class="auth-sub">Your workspace starts clean and private.</p>
             </div>
 
-            <button type="submit" class="btn">
-              <span class="btn-text">Send reset link</span>
-              <span class="btn-spinner" aria-hidden="true"></span>
-            </button>
+            <form id="register-form" novalidate>
+              <div class="field-group">
+                <label class="field-label" for="register-username">Username</label>
+                <div class="input-box">
+                  <input
+                    id="register-username"
+                    name="username"
+                    type="text"
+                    placeholder="e.g. aditya_singh"
+                    autocomplete="username"
+                    maxlength="30"
+                    aria-describedby="register-username-error"
+                    required
+                  />
+                </div>
+                <p class="field-error" id="register-username-error" role="alert"></p>
+              </div>
 
-            <div class="switch-link">
-              <p>
-                Remembered your password?
-                <button type="button" class="link-btn strong" data-switch-view="login">
-                  Back to Sign in
-                </button>
+              <div class="field-group">
+                <label class="field-label" for="register-email">Email address</label>
+                <div class="input-box">
+                  <input
+                    id="register-email"
+                    name="email"
+                    type="email"
+                    placeholder="you@example.com"
+                    autocomplete="email"
+                    maxlength="254"
+                    aria-describedby="register-email-error"
+                    required
+                  />
+                </div>
+                <p class="field-error" id="register-email-error" role="alert"></p>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="register-password">Password</label>
+                <div class="input-box">
+                  <input
+                    id="register-password"
+                    name="password"
+                    type="password"
+                    placeholder="8+ chars, 1 uppercase, 1 number"
+                    autocomplete="new-password"
+                    maxlength="128"
+                    aria-describedby="register-password-error password-strength-text register-caps-warning"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="toggle-password"
+                    data-target="register-password"
+                    aria-label="Show password"
+                    aria-pressed="false"
+                  >
+                    <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                    <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                      <line x1="2" y1="2" x2="22" y2="22" />
+                    </svg>
+                  </button>
+                </div>
+                <p class="caps-warning" id="register-caps-warning" hidden>Caps Lock is on</p>
+                <div class="strength-meter" id="strength-meter" hidden>
+                  <div class="strength-track" aria-hidden="true">
+                    <div class="strength-fill" id="strength-fill"></div>
+                  </div>
+                  <span class="strength-label" id="password-strength-text"></span>
+                </div>
+                <p class="field-error" id="register-password-error" role="alert"></p>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="register-confirm">Confirm password</label>
+                <div class="input-box">
+                  <input
+                    id="register-confirm"
+                    name="confirmPassword"
+                    type="password"
+                    placeholder="Re-enter password"
+                    autocomplete="new-password"
+                    maxlength="128"
+                    aria-describedby="register-confirm-error"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="toggle-password"
+                    data-target="register-confirm"
+                    aria-label="Show password"
+                    aria-pressed="false"
+                  >
+                    <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                    <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                      <line x1="2" y1="2" x2="22" y2="22" />
+                    </svg>
+                  </button>
+                </div>
+                <p class="field-error" id="register-confirm-error" role="alert"></p>
+              </div>
+
+              <div class="terms-row">
+                <label for="register-terms">
+                  <input id="register-terms" name="terms" type="checkbox" required />
+                  I agree to the Terms &amp; Privacy Policy
+                </label>
+                <p class="field-error" id="register-terms-error" role="alert"></p>
+              </div>
+
+              <button type="submit" class="btn">
+                <span class="btn-text">Create account</span>
+                <span class="btn-spinner" aria-hidden="true"></span>
+              </button>
+
+              <div class="switch-link">
+                <p>
+                  Already have an account?
+                  <button type="button" class="link-btn strong" data-switch-view="login">
+                    Sign in
+                  </button>
+                </p>
+              </div>
+            </form>
+          </section>
+
+          <!-- Forgot Password View -->
+          <section
+            id="forgot-view"
+            class="auth-view"
+            aria-labelledby="forgot-heading"
+            hidden
+          >
+            <div class="auth-head">
+              <h1 id="forgot-heading">Reset password</h1>
+              <p class="auth-sub">
+                We will prepare a one-time link valid for 15 minutes.
               </p>
             </div>
-          </form>
-        </section>
-
-        <!-- Reset Password View -->
-        <section
-          id="reset-view"
-          class="auth-view"
-          aria-labelledby="reset-heading"
-          hidden
-        >
-          <div class="auth-head">
-            <h1 id="reset-heading">Set new password</h1>
-            <p class="auth-sub">Choose a strong password for your account.</p>
-          </div>
-          <form id="reset-form" novalidate>
-            <div class="field-group">
-              <label class="field-label" for="reset-password">New Password</label>
-              <div class="input-box">
-                <input
-                  id="reset-password"
-                  name="password"
-                  type="password"
-                  placeholder="8+ chars, 1 uppercase, 1 number"
-                  autocomplete="new-password"
-                  maxlength="128"
-                  aria-describedby="reset-password-error reset-caps-warning"
-                  required
-                />
-                <button
-                  type="button"
-                  class="toggle-password"
-                  data-target="reset-password"
-                  aria-label="Show password"
-                  aria-pressed="false"
-                >
-                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
-                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
-                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                    <line x1="2" y1="2" x2="22" y2="22" />
-                  </svg>
-                </button>
+            <form id="forgot-form" novalidate>
+              <div class="field-group">
+                <label class="field-label" for="forgot-email">Email address</label>
+                <div class="input-box">
+                  <input
+                    id="forgot-email"
+                    name="email"
+                    type="email"
+                    placeholder="you@example.com"
+                    autocomplete="email"
+                    maxlength="254"
+                    aria-describedby="forgot-email-error"
+                    required
+                  />
+                </div>
+                <p class="field-error" id="forgot-email-error" role="alert"></p>
               </div>
-              <p class="caps-warning" id="reset-caps-warning" hidden>Caps Lock is on</p>
-              <p class="field-error" id="reset-password-error" role="alert"></p>
-            </div>
 
-            <div class="field-group">
-              <label class="field-label" for="reset-confirm">Confirm New Password</label>
-              <div class="input-box">
-                <input
-                  id="reset-confirm"
-                  name="confirmPassword"
-                  type="password"
-                  placeholder="Re-enter password"
-                  autocomplete="new-password"
-                  maxlength="128"
-                  aria-describedby="reset-confirm-error"
-                  required
-                />
-                <button
-                  type="button"
-                  class="toggle-password"
-                  data-target="reset-confirm"
-                  aria-label="Show password"
-                  aria-pressed="false"
-                >
-                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
-                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
-                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                    <line x1="2" y1="2" x2="22" y2="22" />
-                  </svg>
-                </button>
+              <button type="submit" class="btn">
+                <span class="btn-text">Send reset link</span>
+                <span class="btn-spinner" aria-hidden="true"></span>
+              </button>
+
+              <div class="switch-link">
+                <p>
+                  Remembered it?
+                  <button type="button" class="link-btn strong" data-switch-view="login">
+                    Back to Sign in
+                  </button>
+                </p>
               </div>
-              <p class="field-error" id="reset-confirm-error" role="alert"></p>
-            </div>
+            </form>
+          </section>
 
-            <button type="submit" class="btn">
-              <span class="btn-text">Update password</span>
-              <span class="btn-spinner" aria-hidden="true"></span>
-            </button>
-
-            <div class="switch-link">
-              <p>
-                <button type="button" class="link-btn strong" data-switch-view="login">
-                  Back to Sign in
-                </button>
-              </p>
+          <!-- Reset Password View -->
+          <section
+            id="reset-view"
+            class="auth-view"
+            aria-labelledby="reset-heading"
+            hidden
+          >
+            <div class="auth-head">
+              <h1 id="reset-heading">Set new password</h1>
+              <p class="auth-sub">All active device sessions will be signed out.</p>
             </div>
-          </form>
-        </section>
+            <form id="reset-form" novalidate>
+              <div class="field-group">
+                <label class="field-label" for="reset-password">New password</label>
+                <div class="input-box">
+                  <input
+                    id="reset-password"
+                    name="password"
+                    type="password"
+                    placeholder="8+ chars, 1 uppercase, 1 number"
+                    autocomplete="new-password"
+                    maxlength="128"
+                    aria-describedby="reset-password-error reset-caps-warning"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="toggle-password"
+                    data-target="reset-password"
+                    aria-label="Show password"
+                    aria-pressed="false"
+                  >
+                    <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                    <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                      <line x1="2" y1="2" x2="22" y2="22" />
+                    </svg>
+                  </button>
+                </div>
+                <p class="caps-warning" id="reset-caps-warning" hidden>Caps Lock is on</p>
+                <p class="field-error" id="reset-password-error" role="alert"></p>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="reset-confirm">Confirm password</label>
+                <div class="input-box">
+                  <input
+                    id="reset-confirm"
+                    name="confirmPassword"
+                    type="password"
+                    placeholder="Re-enter password"
+                    autocomplete="new-password"
+                    maxlength="128"
+                    aria-describedby="reset-confirm-error"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="toggle-password"
+                    data-target="reset-confirm"
+                    aria-label="Show password"
+                    aria-pressed="false"
+                  >
+                    <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                    <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94" />
+                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c6.5 0 10 7 10 7a21.74 21.74 0 0 1-3.17 4.49" />
+                      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                      <line x1="2" y1="2" x2="22" y2="22" />
+                    </svg>
+                  </button>
+                </div>
+                <p class="field-error" id="reset-confirm-error" role="alert"></p>
+              </div>
+
+              <button type="submit" class="btn">
+                <span class="btn-text">Update password</span>
+                <span class="btn-spinner" aria-hidden="true"></span>
+              </button>
+
+              <div class="switch-link">
+                <p>
+                  <button type="button" class="link-btn strong" data-switch-view="login">
+                    Back to Sign in
+                  </button>
+                </p>
+              </div>
+            </form>
+          </section>
+        </div>
       </section>
     </main>
 
-    <!-- Full SaaS App Shell (Sidebar + Main Workspace) -->
+    <!-- Warm-Stone Unified App Shell -->
     <div id="dashboard-view" class="app-shell" aria-labelledby="dash-title" hidden>
       <aside class="app-sidebar" aria-label="Primary Navigation">
-        <div class="sidebar-brand">
-          <span class="brand-mark dark" aria-hidden="true">W</span>
-          <div>
-            <strong class="sidebar-title">Workspace OS</strong>
-            <span class="sidebar-sub">Personal Suite</span>
+        <div>
+          <div class="sidebar-brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 7l3.5 10L12 9.5 15.5 17 19 7" />
+              </svg>
+            </span>
+            <div>
+              <strong class="sidebar-title">Workspace OS</strong>
+              <span class="sidebar-sub">Personal Suite</span>
+            </div>
           </div>
+
+          <p class="nav-section-label">Workspaces</p>
+          <nav class="workspace-nav" aria-label="Workspaces">
+            <button
+              type="button"
+              class="ws-tab is-active"
+              data-workspace="finance"
+              aria-pressed="true"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                <rect x="2" y="5" width="20" height="14" rx="2" />
+                <path d="M2 10h20" />
+              </svg>
+              <span>FinTrack</span>
+            </button>
+
+            <button
+              type="button"
+              class="ws-tab"
+              data-workspace="tasks"
+              aria-pressed="false"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                <rect x="3" y="4" width="5" height="16" rx="1" />
+                <rect x="10" y="4" width="5" height="11" rx="1" />
+                <rect x="17" y="4" width="4" height="14" rx="1" />
+              </svg>
+              <span>TaskBoard</span>
+            </button>
+
+            <button
+              type="button"
+              class="ws-tab"
+              data-workspace="security"
+              aria-pressed="false"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                <path d="M12 2 4 5v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V5l-8-3z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+              <span>Security</span>
+            </button>
+          </nav>
         </div>
-
-        <nav class="workspace-nav" aria-label="Workspaces">
-          <button
-            type="button"
-            class="ws-tab is-active"
-            data-workspace="finance"
-            aria-pressed="true"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <rect x="2" y="5" width="20" height="14" rx="2" />
-              <path d="M2 10h20" />
-            </svg>
-            <span>FinTrack</span>
-          </button>
-
-          <button
-            type="button"
-            class="ws-tab"
-            data-workspace="tasks"
-            aria-pressed="false"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <rect x="3" y="4" width="5" height="16" rx="1" />
-              <rect x="10" y="4" width="5" height="11" rx="1" />
-              <rect x="17" y="4" width="4" height="14" rx="1" />
-            </svg>
-            <span>TaskBoard</span>
-          </button>
-
-          <button
-            type="button"
-            class="ws-tab"
-            data-workspace="security"
-            aria-pressed="false"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M12 2 4 5v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V5l-8-3z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-            <span>Security</span>
-          </button>
-        </nav>
 
         <div class="sidebar-footer">
           <div class="user-card">
@@ -639,7 +681,7 @@
           hidden
         ></div>
 
-        <!-- Workspace 1: FinTrack Pro -->
+        <!-- Workspace 1: FinTrack -->
         <div id="workspace-finance">
           <section class="kpi-grid" aria-label="Monthly Summary">
             <article class="kpi-card kpi-income">
@@ -898,7 +940,7 @@
           </div>
         </div>
 
-        <!-- Workspace 2: TaskBoard (Mini-Jira) -->
+        <!-- Workspace 2: TaskBoard -->
         <div id="workspace-tasks" hidden>
           <div class="task-top-grid">
             <section class="dash-card" aria-labelledby="task-form-heading">
@@ -920,7 +962,7 @@
                     id="task-title"
                     type="text"
                     maxlength="100"
-                    placeholder="e.g. Fix mobile nav overflow"
+                    placeholder="e.g. Review monthly expenses"
                     required
                   />
                 </div>
@@ -966,7 +1008,7 @@
                     id="task-description"
                     type="text"
                     maxlength="500"
-                    placeholder="Acceptance criteria or notes"
+                    placeholder="Notes or acceptance criteria"
                   />
                 </div>
 
@@ -1040,14 +1082,14 @@
           </section>
         </div>
 
-        <!-- Workspace 3: Cybersecurity Center & Zero-Knowledge Vault -->
+        <!-- Workspace 3: Security Center & Encrypted Vault -->
         <div id="workspace-security" hidden>
           <section class="sec-posture-card dash-card" aria-labelledby="sec-score-heading">
             <div class="card-header">
               <div>
                 <h2 id="sec-score-heading">Account Security Posture</h2>
                 <p class="sec-sub">
-                  Real-time audit of 2FA, session hygiene, and encrypted vault protection.
+                  Live overview of 2FA, active sessions, and encrypted vault notes.
                 </p>
               </div>
               <strong class="sec-score-badge mono" id="sec-score-value">0 / 100</strong>

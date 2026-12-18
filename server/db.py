@@ -571,6 +571,8 @@ class Database:
         tx_type_filter: str = "",
         category_filter: str = "",
         search_query: str = "",
+        page: int | None = None,
+        limit: int | None = None,
     ) -> dict[str, object]:
         month_like = f"{month}-%"
         with self._connect() as conn:
@@ -637,6 +639,24 @@ class Database:
             )
         ]
 
+        total_tx = len(filtered_transactions)
+        pagination = None
+        if page is not None or limit is not None:
+            eff_limit = max(1, min(100, int(limit or 50)))
+            eff_page = max(1, int(page or 1))
+            offset = (eff_page - 1) * eff_limit
+            paged_transactions = filtered_transactions[offset : offset + eff_limit]
+            total_pages = max(1, (total_tx + eff_limit - 1) // eff_limit)
+            pagination = {
+                "page": eff_page,
+                "limit": eff_limit,
+                "total": total_tx,
+                "total_pages": total_pages,
+                "has_more": eff_page < total_pages,
+            }
+        else:
+            paged_transactions = filtered_transactions
+
         return {
             "month": month,
             "totals": {
@@ -650,7 +670,8 @@ class Database:
             "trend_6m": self.get_six_month_trend(user_id, month),
             "savings_goals": self.list_savings_goals(user_id),
             "recurring_bills": self.list_recurring_bills(user_id),
-            "transactions": filtered_transactions,
+            "transactions": paged_transactions,
+            "pagination": pagination,
         }
 
     def update_transaction(
@@ -880,52 +901,101 @@ class Database:
             "last_logged_month": "",
         }
 
+    def _fetch_logged_bill_tx(
+        self, conn: _CompatConn, user_id: int, bill_id: int, month: str
+    ) -> dict[str, object] | None:
+        row = conn.execute(
+            """
+            SELECT t.id, t.tx_type, t.amount_paise, t.category, t.description, t.tx_date
+            FROM recurring_bill_logs l
+            JOIN transactions t ON t.id = l.transaction_id
+            WHERE l.bill_id = ? AND l.user_id = ? AND l.month = ?;
+            """,
+            (bill_id, user_id, month),
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "id": int(row["id"]),
+            "tx_type": str(row["tx_type"]),
+            "amount_paise": int(row["amount_paise"]),
+            "category": str(row["category"]),
+            "description": str(row["description"]),
+            "tx_date": str(row["tx_date"]),
+        }
+
     def log_recurring_bill(
         self, user_id: int, bill_id: int, month: str
     ) -> dict[str, object] | None:
+        """Idempotently log a recurring bill as an expense at most once per month."""
         year, mon = (int(part) for part in month.split("-"))
         max_day = calendar.monthrange(year, mon)[1]
         now = int(time.time())
-        with self._connect() as conn:
-            bill = conn.execute(
-                """
-                SELECT id, title, category, amount_paise, due_day
-                FROM recurring_bills
-                WHERE id = ? AND user_id = ?;
-                """,
-                (bill_id, user_id),
-            ).fetchone()
-            if not bill:
-                return None
+        try:
+            with self._connect() as conn:
+                if not self.is_postgres:
+                    conn.execute("BEGIN IMMEDIATE;")
+                bill = conn.execute(
+                    """
+                    SELECT id, title, category, amount_paise, due_day
+                    FROM recurring_bills
+                    WHERE id = ? AND user_id = ?;
+                    """,
+                    (bill_id, user_id),
+                ).fetchone()
+                if not bill:
+                    return None
 
-            day = min(int(bill["due_day"]), max_day)
-            tx_date = f"{month}-{day:02d}"
-            tx_id = conn.insert_id(
-                """
-                INSERT INTO transactions (user_id, tx_type, amount_paise, category, description, tx_date, created_at)
-                VALUES (?, 'expense', ?, ?, ?, ?, ?);
-                """,
-                (
-                    user_id,
-                    int(bill["amount_paise"]),
-                    str(bill["category"]),
-                    f"{bill['title']} (Recurring Bill)",
-                    tx_date,
-                    now,
-                ),
-            )
-            conn.execute(
-                "UPDATE recurring_bills SET last_logged_month = ? WHERE id = ? AND user_id = ?;",
-                (month, bill_id, user_id),
-            )
-            return {
-                "id": tx_id,
-                "tx_type": "expense",
-                "amount_paise": int(bill["amount_paise"]),
-                "category": str(bill["category"]),
-                "description": f"{bill['title']} (Recurring Bill)",
-                "tx_date": tx_date,
-            }
+                existing_tx = self._fetch_logged_bill_tx(conn, user_id, bill_id, month)
+                if existing_tx is not None:
+                    return {"transaction": existing_tx, "already_logged": True}
+
+                day = min(int(bill["due_day"]), max_day)
+                tx_date = f"{month}-{day:02d}"
+                desc = f"{bill['title']} (Recurring Bill)"
+                tx_id = conn.insert_id(
+                    """
+                    INSERT INTO transactions (user_id, tx_type, amount_paise, category, description, tx_date, created_at)
+                    VALUES (?, 'expense', ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        user_id,
+                        int(bill["amount_paise"]),
+                        str(bill["category"]),
+                        desc,
+                        tx_date,
+                        now,
+                    ),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO recurring_bill_logs (bill_id, user_id, month, transaction_id, created_at)
+                    VALUES (?, ?, ?, ?, ?);
+                    """,
+                    (bill_id, user_id, month, tx_id, now),
+                )
+                conn.execute(
+                    "UPDATE recurring_bills SET last_logged_month = ? WHERE id = ? AND user_id = ?;",
+                    (month, bill_id, user_id),
+                )
+                return {
+                    "transaction": {
+                        "id": tx_id,
+                        "tx_type": "expense",
+                        "amount_paise": int(bill["amount_paise"]),
+                        "category": str(bill["category"]),
+                        "description": desc,
+                        "tx_date": tx_date,
+                    },
+                    "already_logged": False,
+                }
+        except Exception as exc:
+            if type(exc).__name__ in ("IntegrityError", "UniqueViolation"):
+                with self._connect() as conn:
+                    winning = self._fetch_logged_bill_tx(conn, user_id, bill_id, month)
+                if winning is not None:
+                    return {"transaction": winning, "already_logged": True}
+            raise
 
     def delete_recurring_bill(self, user_id: int, bill_id: int) -> bool:
         with self._connect() as conn:
@@ -982,6 +1052,8 @@ class Database:
         priority_filter: str = "",
         type_filter: str = "",
         search_query: str = "",
+        page: int | None = None,
+        limit: int | None = None,
     ) -> dict[str, object]:
         with self._connect() as conn:
             all_rows = conn.execute(
@@ -1032,7 +1104,30 @@ class Database:
             }
             for a in activity_rows
         ]
-        return {"counts": counts, "tasks": filtered, "activity": activity}
+        total_tasks = len(filtered)
+        pagination = None
+        if page is not None or limit is not None:
+            eff_limit = max(1, min(100, int(limit or 50)))
+            eff_page = max(1, int(page or 1))
+            offset = (eff_page - 1) * eff_limit
+            paged_tasks = filtered[offset : offset + eff_limit]
+            total_pages = max(1, (total_tasks + eff_limit - 1) // eff_limit)
+            pagination = {
+                "page": eff_page,
+                "limit": eff_limit,
+                "total": total_tasks,
+                "total_pages": total_pages,
+                "has_more": eff_page < total_pages,
+            }
+        else:
+            paged_tasks = filtered
+
+        return {
+            "counts": counts,
+            "tasks": paged_tasks,
+            "activity": activity,
+            "pagination": pagination,
+        }
 
     def create_task(
         self,

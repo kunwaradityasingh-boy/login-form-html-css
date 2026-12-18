@@ -75,7 +75,11 @@ class Phase2DatabaseReliabilityTests(unittest.TestCase):
             [m.version for m in MIGRATIONS],
         )
 
-        # Roll back migration v2 -> v1 and verify index removed while tables intact
+        # Roll back migration v3 -> v2, then v2 -> v1 and verify index removed while tables intact
+        rolled_v3 = db_again.rollback_last_migration()
+        self.assertEqual(rolled_v3, 3)
+        self.assertEqual([m["version"] for m in db_again.get_applied_migrations()], [1, 2])
+
         rolled = db_again.rollback_last_migration()
         self.assertEqual(rolled, 2)
         self.assertEqual([m["version"] for m in db_again.get_applied_migrations()], [1])
@@ -86,9 +90,12 @@ class Phase2DatabaseReliabilityTests(unittest.TestCase):
             ).fetchone()
         self.assertIsNone(idx)
 
-        # Re-opening DB re-applies v2 cleanly
+        # Re-opening DB re-applies v2 and v3 cleanly
         db_reapplied = Database(db_path=self.db_path, enable_demo_seed=False, is_production=False)
-        self.assertEqual([m["version"] for m in db_reapplied.get_applied_migrations()], [1, 2])
+        self.assertEqual(
+            [m["version"] for m in db_reapplied.get_applied_migrations()],
+            [m.version for m in MIGRATIONS],
+        )
 
     def test_legacy_sqlite_database_upgrades_preserving_data(self) -> None:
         # Build a pre-migration legacy schema missing v2 columns & schema_migrations
@@ -118,7 +125,10 @@ class Phase2DatabaseReliabilityTests(unittest.TestCase):
             raw.commit()
 
         upgraded = Database(db_path=self.db_path, enable_demo_seed=False, is_production=False)
-        self.assertEqual([m["version"] for m in upgraded.get_applied_migrations()], [1, 2])
+        self.assertEqual(
+            [m["version"] for m in upgraded.get_applied_migrations()],
+            [m.version for m in MIGRATIONS],
+        )
         user = upgraded.find_user_by_identifier("legacy@example.com")
         self.assertIsNotNone(user)
         assert user is not None
@@ -168,7 +178,9 @@ class Phase2DatabaseReliabilityTests(unittest.TestCase):
                     {"identifier": "demo@example.com", "password": "Demo@1234"},
                 )
             self.assertEqual(st, 500)
-            self.assertEqual(body, {"error": "Internal server error."})
+            self.assertEqual(body.get("error"), "Internal server error.")
+            self.assertIsInstance(body.get("requestId"), str)
+            self.assertGreaterEqual(len(body["requestId"]), 8)
 
             with patch.object(server.db, "check_connectivity", return_value=False):
                 st, health = self._request(base, opener, "GET", "/api/health")

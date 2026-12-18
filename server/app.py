@@ -5,6 +5,8 @@ from __future__ import annotations
 import hmac
 import json
 import mimetypes
+import re
+import secrets
 import time
 from datetime import date
 from http import HTTPStatus
@@ -88,7 +90,17 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             return
         super().log_message(format, *args)
 
+    def _request_id(self) -> str:
+        rid = getattr(self, "_cached_request_id", None)
+        if rid is not None:
+            return rid
+        raw = self.headers.get("X-Request-Id", "").strip()
+        rid = raw if re.fullmatch(r"[a-zA-Z0-9_-]{8,48}", raw) else secrets.token_hex(8)
+        self._cached_request_id = rid
+        return rid
+
     def _send_security_headers(self) -> None:
+        self.send_header("X-Request-Id", self._request_id())
         self.send_header("Content-Security-Policy", CSP_HEADER)
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -299,14 +311,16 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
 
     def _safe_dispatch(self, fn) -> None:
         try:
+            self._cached_request_id = None
             fn()
         except Exception as exc:
+            req_id = self._request_id()
             if not getattr(self.server, "quiet", False):
-                print(f"[INTERNAL ERROR] {type(exc).__name__}")
+                print(f"[req={req_id}] [INTERNAL ERROR] {type(exc).__name__}")
             try:
                 self._send_json(
                     HTTPStatus.INTERNAL_SERVER_ERROR,
-                    {"error": "Internal server error."},
+                    {"error": "Internal server error.", "requestId": req_id},
                 )
             except Exception:
                 pass
@@ -874,6 +888,25 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             return None
         return month
 
+    def _parse_pagination(
+        self, query: dict[str, list[str]]
+    ) -> tuple[int | None, int | None, bool]:
+        raw_page = (query.get("page") or [""])[0].strip()
+        raw_limit = (query.get("limit") or [""])[0].strip()
+        page = None
+        limit = None
+        if raw_page:
+            if not raw_page.isdigit() or int(raw_page) < 1:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid page parameter."})
+                return None, None, False
+            page = int(raw_page)
+        if raw_limit:
+            if not raw_limit.isdigit() or int(raw_limit) < 1:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid limit parameter."})
+                return None, None, False
+            limit = min(100, int(raw_limit))
+        return page, limit, True
+
     def _handle_finance_summary(self, query: dict[str, list[str]]) -> None:
         session = self._require_session(require_csrf=False)
         if not session:
@@ -892,6 +925,10 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid category filter."})
             return
 
+        page, limit, ok = self._parse_pagination(query)
+        if not ok:
+            return
+
         search_q = (query.get("q") or [""])[0][:80]
         summary = self.db.get_finance_summary(
             int(session["user_id"]),
@@ -899,6 +936,8 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             tx_type_filter=tx_type,
             category_filter=category,
             search_query=search_q,
+            page=page,
+            limit=limit,
         )
         self._send_json(HTTPStatus.OK, summary)
 
@@ -1157,12 +1196,22 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             return
 
         month = validate_month(str(body.get("month", ""))) or date.today().strftime("%Y-%m")
-        tx = self.db.log_recurring_bill(int(session["user_id"]), int(raw_id), month)
-        if not tx:
+        result = self.db.log_recurring_bill(int(session["user_id"]), int(raw_id), month)
+        if not result:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Recurring bill not found."})
             return
+        already = bool(result["already_logged"])
         self._send_json(
-            HTTPStatus.CREATED, {"message": "Bill logged as expense.", "transaction": tx}
+            HTTPStatus.OK if already else HTTPStatus.CREATED,
+            {
+                "message": (
+                    f"Bill already logged for {month}."
+                    if already
+                    else "Bill logged as expense."
+                ),
+                "alreadyLogged": already,
+                "transaction": result["transaction"],
+            },
         )
 
     def _handle_delete_bill(self, raw_id: str) -> None:
@@ -1235,12 +1284,18 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid issue type filter."})
             return
 
+        page, limit, ok = self._parse_pagination(query)
+        if not ok:
+            return
+
         search_q = (query.get("q") or [""])[0][:80]
         overview = self.db.list_tasks_overview(
             int(session["user_id"]),
             priority_filter=priority,
             type_filter=issue_type,
             search_query=search_q,
+            page=page,
+            limit=limit,
         )
         self._send_json(HTTPStatus.OK, overview)
 
