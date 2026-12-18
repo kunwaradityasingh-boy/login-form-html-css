@@ -207,7 +207,10 @@ class Phase1P0SecurityTests(unittest.TestCase):
 
     def test_totp_key_rotation_and_legacy_plaintext_migration(self) -> None:
         db_old = Database(
-            db_path=self.db_path, enable_demo_seed=False, totp_keys="k1:first-secret"
+            db_path=self.db_path,
+            enable_demo_seed=False,
+            is_production=False,
+            totp_keys="k1:first-secret",
         )
         uid1 = db_old.create_user("rot_user", "rot@example.com", "StrongPass1")
         uid2 = db_old.create_user("legacy_user", "legacy@example.com", "StrongPass1")
@@ -229,6 +232,7 @@ class Phase1P0SecurityTests(unittest.TestCase):
         db_new = Database(
             db_path=self.db_path,
             enable_demo_seed=False,
+            is_production=False,
             totp_keys="k2:second-secret,k1:first-secret",
         )
         step = int(time.time() // 30)

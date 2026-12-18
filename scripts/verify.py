@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import py_compile
 import re
 import sys
@@ -57,6 +58,18 @@ def check_configs_and_frontend_security() -> None:
 
 
 def run_test_suite() -> None:
+    # Ensure CI / build host env vars (e.g., RENDER=true, DATABASE_URL) never leak into unit tests
+    for env_key in (
+        "RENDER",
+        "AUTH_HTTPS",
+        "DATABASE_URL",
+        "AUTH_ALLOW_EPHEMERAL_DB",
+        "AUTH_ENABLE_DEMO_SEED",
+        "TOTP_ENCRYPTION_KEY",
+        "TOTP_ENCRYPTION_KEYS",
+    ):
+        os.environ.pop(env_key, None)
+
     suite = unittest.defaultTestLoader.discover(start_dir=str(ROOT / "tests"))
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)

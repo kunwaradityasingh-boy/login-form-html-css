@@ -62,14 +62,14 @@ class Phase2DatabaseReliabilityTests(unittest.TestCase):
             return err.code, json.loads(err.read().decode("utf-8"))
 
     def test_fresh_migrations_idempotency_and_rollback(self) -> None:
-        db = Database(db_path=self.db_path, enable_demo_seed=False)
+        db = Database(db_path=self.db_path, enable_demo_seed=False, is_production=False)
         self.assertTrue(db.check_connectivity())
 
         applied = db.get_applied_migrations()
         self.assertEqual([m["version"] for m in applied], [m.version for m in MIGRATIONS])
 
         # Re-initializing on existing migrated DB is idempotent
-        db_again = Database(db_path=self.db_path, enable_demo_seed=False)
+        db_again = Database(db_path=self.db_path, enable_demo_seed=False, is_production=False)
         self.assertEqual(
             [m["version"] for m in db_again.get_applied_migrations()],
             [m.version for m in MIGRATIONS],
@@ -87,7 +87,7 @@ class Phase2DatabaseReliabilityTests(unittest.TestCase):
         self.assertIsNone(idx)
 
         # Re-opening DB re-applies v2 cleanly
-        db_reapplied = Database(db_path=self.db_path, enable_demo_seed=False)
+        db_reapplied = Database(db_path=self.db_path, enable_demo_seed=False, is_production=False)
         self.assertEqual([m["version"] for m in db_reapplied.get_applied_migrations()], [1, 2])
 
     def test_legacy_sqlite_database_upgrades_preserving_data(self) -> None:
@@ -117,7 +117,7 @@ class Phase2DatabaseReliabilityTests(unittest.TestCase):
             )
             raw.commit()
 
-        upgraded = Database(db_path=self.db_path, enable_demo_seed=False)
+        upgraded = Database(db_path=self.db_path, enable_demo_seed=False, is_production=False)
         self.assertEqual([m["version"] for m in upgraded.get_applied_migrations()], [1, 2])
         user = upgraded.find_user_by_identifier("legacy@example.com")
         self.assertIsNotNone(user)
@@ -287,7 +287,7 @@ class Phase2DatabaseReliabilityTests(unittest.TestCase):
             Path(str(self.db_path) + suffix).unlink(missing_ok=True)
         restore_sqlite(backup_file, self.db_path)
 
-        restored_db = Database(db_path=self.db_path, enable_demo_seed=False)
+        restored_db = Database(db_path=self.db_path, enable_demo_seed=False, is_production=False)
         restored_user = restored_db.find_user_by_identifier("persist@example.com")
         self.assertIsNotNone(restored_user)
         assert restored_user is not None

@@ -248,7 +248,7 @@ class V2FeaturesTests(unittest.TestCase):
             "SELECT * FROM users WHERE id = ?;",
         )
 
-        db = Database(db_path=self.db_path)
+        db = Database(db_path=self.db_path, is_production=False)
         self.assertEqual(db.backend_name, "sqlite")
         overview = db.get_security_overview(1, "")
         self.assertEqual(overview["db_backend"], "sqlite")
