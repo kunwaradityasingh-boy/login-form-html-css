@@ -256,6 +256,46 @@
             </form>
           </section>
 
+          <!-- Mobile QR Authenticator View (opened via phone camera scan) -->
+          <section
+            id="mobile-otp-view"
+            class="auth-view mobile-otp-view"
+            aria-labelledby="mobile-otp-heading"
+            hidden
+          >
+            <div class="auth-head">
+              <span class="mobile-issuer-pill" id="mobile-otp-issuer">FinTrack 2FA</span>
+              <h1 id="mobile-otp-heading">Live Verification Code</h1>
+              <p class="auth-sub" id="mobile-otp-account">
+                Enter this 6-digit code to finish 2FA setup on your workspace.
+              </p>
+            </div>
+
+            <div class="mobile-otp-card">
+              <div class="mobile-otp-ring-wrap">
+                <svg class="mobile-otp-ring" viewBox="0 0 80 80" aria-hidden="true">
+                  <circle class="mobile-ring-track" cx="40" cy="40" r="34" />
+                  <circle class="mobile-ring-fill" id="mobile-otp-ring" cx="40" cy="40" r="34" />
+                </svg>
+                <span class="mobile-ring-sec mono" id="mobile-otp-seconds">30s</span>
+              </div>
+
+              <div class="mobile-otp-digits-wrap">
+                <span class="mobile-otp-label">Current 6-Digit OTP</span>
+                <strong class="mobile-otp-digits mono" id="mobile-otp-code">------</strong>
+              </div>
+            </div>
+
+            <div class="mobile-otp-actions">
+              <button type="button" id="mobile-otp-copy" class="btn">
+                <span class="btn-text">Copy 6-Digit Code</span>
+              </button>
+              <button type="button" id="mobile-otp-close" class="dash-btn-secondary full">
+                Open Workspace Sign In
+              </button>
+            </div>
+          </section>
+
           <!-- Register View -->
           <section
             id="register-view"
@@ -548,6 +588,46 @@
               </div>
             </form>
           </section>
+
+          <!-- Mobile QR Authenticator View (opened via phone camera scan) -->
+          <section
+            id="mobile-otp-view"
+            class="auth-view mobile-otp-view"
+            aria-labelledby="mobile-otp-heading"
+            hidden
+          >
+            <div class="auth-head">
+              <span class="mobile-issuer-pill" id="mobile-otp-issuer">FinTrack 2FA</span>
+              <h1 id="mobile-otp-heading">Live Verification Code</h1>
+              <p class="auth-sub" id="mobile-otp-account">
+                Enter this 6-digit code to finish 2FA setup on your workspace.
+              </p>
+            </div>
+
+            <div class="mobile-otp-card">
+              <div class="mobile-otp-ring-wrap">
+                <svg class="mobile-otp-ring" viewBox="0 0 80 80" aria-hidden="true">
+                  <circle class="mobile-ring-track" cx="40" cy="40" r="34" />
+                  <circle class="mobile-ring-fill" id="mobile-otp-ring" cx="40" cy="40" r="34" />
+                </svg>
+                <span class="mobile-ring-sec mono" id="mobile-otp-seconds">30s</span>
+              </div>
+
+              <div class="mobile-otp-digits-wrap">
+                <span class="mobile-otp-label">Current 6-Digit OTP</span>
+                <strong class="mobile-otp-digits mono" id="mobile-otp-code">------</strong>
+              </div>
+            </div>
+
+            <div class="mobile-otp-actions">
+              <button type="button" id="mobile-otp-copy" class="btn">
+                <span class="btn-text">Copy 6-Digit Code</span>
+              </button>
+              <button type="button" id="mobile-otp-close" class="dash-btn-secondary full">
+                Open Workspace Sign In
+              </button>
+            </div>
+          </section>
         </div>
       </section>
     </main>
@@ -614,7 +694,10 @@
 
         <div class="sidebar-footer">
           <div class="user-card">
-            <span class="session-user" id="session-user"></span>
+            <div class="user-card-head">
+              <span class="session-user" id="session-user"></span>
+              <span class="role-badge mono" id="user-role-badge" hidden>Admin</span>
+            </div>
             <span class="session-expiry" id="session-expiry"></span>
           </div>
           <button type="button" id="logout-btn" class="dash-btn-logout full">
@@ -942,6 +1025,51 @@
 
         <!-- Workspace 2: TaskBoard -->
         <div id="workspace-tasks" hidden>
+          <!-- TaskBoard Summary KPI Strip -->
+          <section class="task-kpi-strip" aria-label="TaskBoard Metrics">
+            <article class="kpi-card">
+              <span class="kpi-label">Total Issues</span>
+              <strong class="kpi-value mono" id="task-kpi-total">0</strong>
+            </article>
+            <article class="kpi-card task-kpi-progress">
+              <span class="kpi-label">In Progress</span>
+              <strong class="kpi-value mono" id="task-kpi-active">0</strong>
+            </article>
+            <article class="kpi-card kpi-income">
+              <span class="kpi-label">Completed</span>
+              <strong class="kpi-value mono" id="task-kpi-done">0</strong>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Completion Rate</span>
+              <strong class="kpi-value mono" id="task-kpi-rate">0%</strong>
+            </article>
+          </section>
+
+          <!-- TaskBoard Visual Analytics Charts -->
+          <div class="task-charts-grid">
+            <section class="dash-card task-chart-card" aria-labelledby="task-status-chart-heading">
+              <div class="card-header">
+                <div>
+                  <h2 id="task-status-chart-heading">Workflow Status Distribution</h2>
+                  <p class="sec-sub">Live split across To Do, In Progress, and Done</p>
+                </div>
+                <span class="chart-caption">Live Pipeline</span>
+              </div>
+              <div id="task-status-chart" class="task-chart-body"></div>
+            </section>
+
+            <section class="dash-card task-chart-card" aria-labelledby="task-breakdown-chart-heading">
+              <div class="card-header">
+                <div>
+                  <h2 id="task-breakdown-chart-heading">Priority &amp; Type Velocity</h2>
+                  <p class="sec-sub">Workload weight by severity and issue category</p>
+                </div>
+                <span class="chart-caption">Focus Load</span>
+              </div>
+              <div id="task-breakdown-chart" class="task-chart-body"></div>
+            </section>
+          </div>
+
           <div class="task-top-grid">
             <section class="dash-card" aria-labelledby="task-form-heading">
               <div class="card-header">
@@ -1057,24 +1185,33 @@
             </div>
 
             <div class="kanban-grid">
-              <div class="kanban-col">
+              <div class="kanban-col kanban-col-todo">
                 <div class="kanban-col-head">
-                  <h3>To Do</h3>
-                  <span class="chart-caption" id="count-todo">0</span>
+                  <div class="kanban-col-title-wrap">
+                    <span class="lane-dot lane-dot-todo" aria-hidden="true"></span>
+                    <h3>To Do</h3>
+                  </div>
+                  <span class="lane-count-pill mono" id="count-todo">0</span>
                 </div>
                 <ul id="kanban-todo" class="kanban-list"></ul>
               </div>
-              <div class="kanban-col">
+              <div class="kanban-col kanban-col-progress">
                 <div class="kanban-col-head">
-                  <h3>In Progress</h3>
-                  <span class="chart-caption" id="count-progress">0</span>
+                  <div class="kanban-col-title-wrap">
+                    <span class="lane-dot lane-dot-progress" aria-hidden="true"></span>
+                    <h3>In Progress</h3>
+                  </div>
+                  <span class="lane-count-pill mono" id="count-progress">0</span>
                 </div>
                 <ul id="kanban-progress" class="kanban-list"></ul>
               </div>
-              <div class="kanban-col">
+              <div class="kanban-col kanban-col-done">
                 <div class="kanban-col-head">
-                  <h3>Done</h3>
-                  <span class="chart-caption" id="count-done">0</span>
+                  <div class="kanban-col-title-wrap">
+                    <span class="lane-dot lane-dot-done" aria-hidden="true"></span>
+                    <h3>Done</h3>
+                  </div>
+                  <span class="lane-count-pill mono" id="count-done">0</span>
                 </div>
                 <ul id="kanban-done" class="kanban-list"></ul>
               </div>
@@ -1117,12 +1254,37 @@
                   </button>
 
                   <div id="totp-secret-box" class="secret-box" hidden>
-                    <p class="dash-label">Scan QR Code (Google / Microsoft Authenticator)</p>
+                    <div class="qr-mode-switch" role="group" aria-label="QR code format">
+                      <button
+                        type="button"
+                        id="totp-qr-mode-mobile"
+                        class="qr-mode-btn is-active"
+                        aria-pressed="true"
+                      >
+                        Phone Camera QR
+                      </button>
+                      <button
+                        type="button"
+                        id="totp-qr-mode-app"
+                        class="qr-mode-btn"
+                        aria-pressed="false"
+                      >
+                        Authenticator App QR
+                      </button>
+                    </div>
+                    <p class="sec-sub compact-sub" id="totp-qr-hint">
+                      Scan with your mobile camera to view a live 6-digit OTP on your phone.
+                    </p>
                     <div id="totp-qr-wrap" class="qr-wrap" aria-label="Authenticator QR Code"></div>
-                    <p class="dash-label">Or enter Secret Key manually (Base32)</p>
-                    <code id="totp-secret-code" class="mono secret-code"></code>
-                    <p class="dash-label">otpauth URI</p>
-                    <code id="totp-uri-code" class="mono secret-uri"></code>
+
+                    <div id="totp-admin-diagnostics" class="admin-diag-box" hidden>
+                      <span class="role-badge mono">Admin Only</span>
+                      <p class="dash-label">Base32 Secret Key</p>
+                      <code id="totp-secret-code" class="mono secret-code"></code>
+                      <p class="dash-label">otpauth Setup URI</p>
+                      <code id="totp-uri-code" class="mono secret-uri"></code>
+                    </div>
+
                     <form id="totp-enable-form" class="budget-form" novalidate>
                       <label class="sr-only" for="totp-enable-code">6-digit code</label>
                       <input
@@ -1134,6 +1296,13 @@
                       />
                       <button type="submit" class="dash-btn-primary">Enable 2FA</button>
                     </form>
+                    <button
+                      type="button"
+                      id="totp-email-otp-btn"
+                      class="dash-btn-secondary compact"
+                    >
+                      Send 6-Digit Code to Email
+                    </button>
                   </div>
                 </div>
 

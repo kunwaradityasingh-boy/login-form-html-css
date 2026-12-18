@@ -14,11 +14,21 @@
   const views = {
     login: document.getElementById("login-view"),
     mfa: document.getElementById("mfa-view"),
+    mobileOtp: document.getElementById("mobile-otp-view"),
     register: document.getElementById("register-view"),
     forgot: document.getElementById("forgot-view"),
     reset: document.getElementById("reset-view"),
     session: document.getElementById("dashboard-view"),
   };
+
+  const mobileOtpIssuer = document.getElementById("mobile-otp-issuer");
+  const mobileOtpAccount = document.getElementById("mobile-otp-account");
+  const mobileOtpRing = document.getElementById("mobile-otp-ring");
+  const mobileOtpSeconds = document.getElementById("mobile-otp-seconds");
+  const mobileOtpCode = document.getElementById("mobile-otp-code");
+  const mobileOtpCopyBtn = document.getElementById("mobile-otp-copy");
+  const mobileOtpCloseBtn = document.getElementById("mobile-otp-close");
+  const userRoleBadge = document.getElementById("user-role-badge");
 
   const loginForm = document.getElementById("login-form");
   const mfaForm = document.getElementById("mfa-form");
@@ -63,7 +73,108 @@
   let lockoutIntervalId = null;
   let lockoutUntilMs = 0;
   let sessionIntervalId = null;
+  let mobileOtpIntervalId = null;
+  let activeMobileSecret = "";
+  let activeMobileCodeRaw = "";
   let isSubmitting = false;
+
+  const MOBILE_RING_CIRCUMFERENCE = 2 * Math.PI * 34;
+
+  function base32ToBytes(b32) {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    const cleaned = String(b32 || "")
+      .toUpperCase()
+      .replace(/=+$/g, "")
+      .replace(/\s+/g, "");
+    let bits = 0;
+    let value = 0;
+    const out = [];
+    for (let i = 0; i < cleaned.length; i += 1) {
+      const idx = alphabet.indexOf(cleaned[i]);
+      if (idx === -1) return null;
+      value = (value << 5) | idx;
+      bits += 5;
+      if (bits >= 8) {
+        out.push((value >>> (bits - 8)) & 0xff);
+        bits -= 8;
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  async function computeClientTotpCode(secretB32) {
+    if (!window.crypto || !window.crypto.subtle) return "------";
+    const keyBytes = base32ToBytes(secretB32);
+    if (!keyBytes || !keyBytes.length) return "------";
+
+    const counter = new Uint8Array(8);
+    const step = Math.floor(Date.now() / 1000 / 30);
+    new DataView(counter.buffer).setUint32(4, step, false);
+
+    const cryptoKey = await window.crypto.subtle.importKey(
+      "raw",
+      keyBytes,
+      { name: "HMAC", hash: "SHA-1" },
+      false,
+      ["sign"]
+    );
+    const sig = new Uint8Array(
+      await window.crypto.subtle.sign("HMAC", cryptoKey, counter)
+    );
+    const offset = sig[sig.length - 1] & 0x0f;
+    const binary =
+      ((sig[offset] & 0x7f) << 24) |
+      ((sig[offset + 1] & 0xff) << 16) |
+      ((sig[offset + 2] & 0xff) << 8) |
+      (sig[offset + 3] & 0xff);
+    return String(binary % 1000000).padStart(6, "0");
+  }
+
+  function stopMobileOtpLoop() {
+    if (mobileOtpIntervalId) {
+      window.clearInterval(mobileOtpIntervalId);
+      mobileOtpIntervalId = null;
+    }
+    activeMobileSecret = "";
+    activeMobileCodeRaw = "";
+  }
+
+  function startMobileOtpView(secret, accountLabel) {
+    stopMobileOtpLoop();
+    activeMobileSecret = secret;
+    if (mobileOtpIssuer) mobileOtpIssuer.textContent = "FinTrack 2FA";
+    if (mobileOtpAccount) {
+      mobileOtpAccount.textContent = accountLabel
+        ? `Account: ${accountLabel} · Enter this 6-digit code in Security Center.`
+        : "Enter this 6-digit code to finish 2FA setup on your workspace.";
+    }
+    switchView("mobileOtp");
+
+    const tick = async () => {
+      if (!activeMobileSecret) return;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const remaining = 30 - (nowSec % 30);
+      if (mobileOtpSeconds) mobileOtpSeconds.textContent = `${remaining}s`;
+      if (mobileOtpRing) {
+        const dashOffset = MOBILE_RING_CIRCUMFERENCE * (1 - remaining / 30);
+        mobileOtpRing.style.strokeDasharray = MOBILE_RING_CIRCUMFERENCE.toFixed(2);
+        mobileOtpRing.style.strokeDashoffset = dashOffset.toFixed(2);
+      }
+      try {
+        const code = await computeClientTotpCode(activeMobileSecret);
+        activeMobileCodeRaw = code;
+        if (mobileOtpCode) {
+          mobileOtpCode.textContent =
+            code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+        }
+      } catch {
+        if (mobileOtpCode) mobileOtpCode.textContent = "Error";
+      }
+    };
+
+    tick();
+    mobileOtpIntervalId = window.setInterval(tick, 1000);
+  }
 
   function readStorage(key, fallback = "") {
     try {
@@ -285,6 +396,7 @@
     const titles = {
       login: "Sign In | Workspace OS",
       mfa: "Two-Factor Verification | Workspace OS",
+      mobileOtp: "Live 2FA Code | Workspace OS",
       register: "Create Account | Workspace OS",
       forgot: "Reset Password | Workspace OS",
       reset: "Set New Password | Workspace OS",
@@ -399,6 +511,9 @@
   function renderSession(user, session) {
     stopSessionTimer();
     sessionUserEl.textContent = `${user.username} (${user.email})`;
+    if (userRoleBadge) {
+      userRoleBadge.hidden = !user.isAdmin;
+    }
 
     const refreshExpiry = () => {
       const remaining = session.expiresAt - Date.now();
@@ -718,6 +833,17 @@
 
   async function restoreSessionOrResetView() {
     const params = new URLSearchParams(window.location.search);
+    if (params.get("mode") === "mobile-otp" && window.location.hash) {
+      const hashParams = new URLSearchParams(window.location.hash.slice(1));
+      const qrSecret = (hashParams.get("s") || "").trim();
+      const qrAccount = (hashParams.get("a") || "").trim();
+      if (qrSecret) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        startMobileOtpView(qrSecret, qrAccount);
+        return;
+      }
+    }
+
     const resetToken = params.get("reset_token");
     if (resetToken) {
       pendingResetToken = resetToken;
@@ -815,6 +941,25 @@
     forgotForm.addEventListener("submit", handleForgotSubmit);
     resetForm.addEventListener("submit", handleResetSubmit);
     logoutBtn.addEventListener("click", () => handleLogout({ broadcast: true }));
+
+    if (mobileOtpCopyBtn) {
+      mobileOtpCopyBtn.addEventListener("click", async () => {
+        if (!activeMobileCodeRaw || activeMobileCodeRaw.length !== 6) return;
+        try {
+          await navigator.clipboard.writeText(activeMobileCodeRaw);
+          showStatus("6-digit OTP copied to clipboard.", "success");
+        } catch {
+          showStatus(`Current code: ${activeMobileCodeRaw}`, "success");
+        }
+      });
+    }
+
+    if (mobileOtpCloseBtn) {
+      mobileOtpCloseBtn.addEventListener("click", () => {
+        stopMobileOtpLoop();
+        switchView("login");
+      });
+    }
 
     window.addEventListener("storage", (event) => {
       if (event.key === STORAGE_KEYS.logoutSync && !views.session.hidden) {

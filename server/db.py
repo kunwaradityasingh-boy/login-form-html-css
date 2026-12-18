@@ -183,16 +183,17 @@ class Database:
             now = int(time.time())
             if existing:
                 demo_id = int(existing["id"])
+                conn.execute("UPDATE users SET role = 'admin' WHERE id = ? AND role != 'admin';", (demo_id,))
                 self._seed_demo_tasks_if_empty(conn, demo_id, now)
                 return
 
             salt_hex, hash_hex = hash_password("Demo@1234")
             demo_id = conn.insert_id(
                 """
-                INSERT INTO users (username, email, password_salt, password_hash, created_at)
-                VALUES (?, ?, ?, ?, ?);
+                INSERT INTO users (username, email, role, password_salt, password_hash, created_at)
+                VALUES (?, ?, ?, ?, ?, ?);
                 """,
-                ("demo_user", "demo@example.com", salt_hex, hash_hex, now),
+                ("demo_user", "demo@example.com", "admin", salt_hex, hash_hex, now),
             )
             month_prefix = date.today().strftime("%Y-%m")
             conn.execute(
@@ -278,15 +279,17 @@ class Database:
     def create_user(self, username: str, email: str, password: str) -> int | None:
         """Create a new user or return None if username/email already exists."""
         salt_hex, hash_hex = hash_password(password)
+        normalized_email = email.strip().lower()
+        role = "admin" if normalized_email in config.ADMIN_EMAILS else "user"
         now = int(time.time())
         try:
             with self._connect() as conn:
                 return conn.insert_id(
                     """
-                    INSERT INTO users (username, email, password_salt, password_hash, created_at)
-                    VALUES (?, ?, ?, ?, ?);
+                    INSERT INTO users (username, email, role, password_salt, password_hash, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?);
                     """,
-                    (username.strip(), email.strip().lower(), salt_hex, hash_hex, now),
+                    (username.strip(), normalized_email, role, salt_hex, hash_hex, now),
                 )
         except Exception as exc:
             if type(exc).__name__ in ("IntegrityError", "UniqueViolation"):
@@ -298,7 +301,7 @@ class Database:
         with self._connect() as conn:
             return conn.execute(
                 """
-                SELECT id, username, email, password_salt, password_hash,
+                SELECT id, username, email, role, password_salt, password_hash,
                        totp_enabled, totp_secret, totp_last_step
                 FROM users
                 WHERE LOWER(email) = ? OR LOWER(username) = ?;
@@ -366,7 +369,7 @@ class Database:
                 """
                 SELECT s.token_hash, s.session_id, s.user_id, s.csrf_token, s.remember_me,
                        s.expires_at, s.ip_address, s.user_agent, s.last_seen_at,
-                       u.username, u.email, u.totp_enabled
+                       u.username, u.email, u.role, u.totp_enabled
                 FROM sessions s
                 JOIN users u ON u.id = s.user_id
                 WHERE s.token_hash = ?;
@@ -1291,7 +1294,7 @@ class Database:
             row = conn.execute(
                 """
                 SELECT m.token_hash, m.user_id, m.remember_me, m.expires_at,
-                       u.username, u.email, u.totp_enabled
+                       u.username, u.email, u.role, u.totp_enabled
                 FROM mfa_challenges m
                 JOIN users u ON u.id = m.user_id
                 WHERE m.token_hash = ?;
@@ -1621,9 +1624,10 @@ class Database:
         now = int(time.time())
         with self._connect() as conn:
             user = conn.execute(
-                "SELECT totp_enabled FROM users WHERE id = ?;", (user_id,)
+                "SELECT totp_enabled, role FROM users WHERE id = ?;", (user_id,)
             ).fetchone()
             totp_enabled = bool(user and int(user["totp_enabled"]) == 1)
+            user_role = str(user["role"] or "user") if user else "user"
 
             codes_left = int(
                 conn.execute(
@@ -1693,6 +1697,8 @@ class Database:
 
         return {
             "totp_enabled": totp_enabled,
+            "role": user_role,
+            "is_admin": user_role == "admin",
             "recovery_codes_remaining": codes_left,
             "security_score": min(100, score),
             "db_backend": self.backend_name,

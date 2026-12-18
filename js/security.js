@@ -11,10 +11,15 @@
   const totpStartBtn = document.getElementById("totp-start-btn");
   const totpSecretBox = document.getElementById("totp-secret-box");
   const totpQrWrap = document.getElementById("totp-qr-wrap");
+  const totpQrModeMobile = document.getElementById("totp-qr-mode-mobile");
+  const totpQrModeApp = document.getElementById("totp-qr-mode-app");
+  const totpQrHint = document.getElementById("totp-qr-hint");
+  const totpAdminDiagnostics = document.getElementById("totp-admin-diagnostics");
   const totpSecretCode = document.getElementById("totp-secret-code");
   const totpUriCode = document.getElementById("totp-uri-code");
   const totpEnableForm = document.getElementById("totp-enable-form");
   const totpEnableCode = document.getElementById("totp-enable-code");
+  const totpEmailOtpBtn = document.getElementById("totp-email-otp-btn");
 
   const recoveryCodesBox = document.getElementById("recovery-codes-box");
   const recoveryCodesGrid = document.getElementById("recovery-codes-grid");
@@ -36,6 +41,9 @@
   const vaultList = document.getElementById("vault-list");
 
   let cachedVaultNotes = [];
+  let cachedSetupData = null;
+  let activeQrMode = "mobile";
+  let isCurrentAdmin = false;
 
   function showStatus(message, type = "success") {
     dashStatus.textContent = message;
@@ -313,6 +321,10 @@
       Boolean(data.totp_enabled),
       data.recovery_codes_remaining || 0
     );
+    isCurrentAdmin = Boolean(data.is_admin);
+    if (totpAdminDiagnostics) {
+      totpAdminDiagnostics.hidden = !isCurrentAdmin;
+    }
     renderSessions(data.sessions || []);
     renderAuditLogs(data.audit_logs || []);
     renderVaultNotes(data.vault_notes || []);
@@ -361,6 +373,32 @@
     totpQrWrap.appendChild(svg);
   }
 
+  function applyQrDisplayMode(mode) {
+    activeQrMode = mode === "app" ? "app" : "mobile";
+    const isMobile = activeQrMode === "mobile";
+
+    if (totpQrModeMobile) {
+      totpQrModeMobile.classList.toggle("is-active", isMobile);
+      totpQrModeMobile.setAttribute("aria-pressed", String(isMobile));
+    }
+    if (totpQrModeApp) {
+      totpQrModeApp.classList.toggle("is-active", !isMobile);
+      totpQrModeApp.setAttribute("aria-pressed", String(!isMobile));
+    }
+    if (totpQrHint) {
+      totpQrHint.textContent = isMobile
+        ? "Scan with your phone camera or Lens — opens a live 6-digit OTP code on your mobile."
+        : "Scan inside Google Authenticator, Microsoft Authenticator, or Authy.";
+    }
+    if (cachedSetupData) {
+      const matrix =
+        isMobile && cachedSetupData.mobileQrMatrix
+          ? cachedSetupData.mobileQrMatrix
+          : cachedSetupData.qrMatrix;
+      renderQrSvg(matrix);
+    }
+  }
+
   async function handleStartTotp() {
     clearStatus();
     const { ok, data } = await window.AuthApi.request("/api/security/totp/setup", {
@@ -372,12 +410,37 @@
       return;
     }
 
-    renderQrSvg(data.qrMatrix);
-    totpSecretCode.textContent = data.secret;
-    totpUriCode.textContent = data.otpauthUri;
+    cachedSetupData = data;
+    isCurrentAdmin = Boolean(data.isAdmin);
+    applyQrDisplayMode("mobile");
+
+    if (totpAdminDiagnostics) {
+      totpAdminDiagnostics.hidden = !isCurrentAdmin;
+    }
+    if (isCurrentAdmin) {
+      totpSecretCode.textContent = data.secret || "";
+      totpUriCode.textContent = data.otpauthUri || "";
+    } else {
+      totpSecretCode.textContent = "";
+      totpUriCode.textContent = "";
+    }
+
     totpSecretBox.hidden = false;
     totpEnableCode.value = "";
     totpEnableCode.focus();
+    showStatus(data.message, "success");
+  }
+
+  async function handleSendEmailOtp() {
+    clearStatus();
+    const { ok, data } = await window.AuthApi.request("/api/security/totp/email-otp", {
+      method: "POST",
+      body: {},
+    });
+    if (!ok) {
+      showStatus(data.error || "Unable to send email OTP.", "error");
+      return;
+    }
     showStatus(data.message, "success");
   }
 
@@ -513,6 +576,15 @@
 
   function init() {
     totpStartBtn.addEventListener("click", handleStartTotp);
+    if (totpQrModeMobile) {
+      totpQrModeMobile.addEventListener("click", () => applyQrDisplayMode("mobile"));
+    }
+    if (totpQrModeApp) {
+      totpQrModeApp.addEventListener("click", () => applyQrDisplayMode("app"));
+    }
+    if (totpEmailOtpBtn) {
+      totpEmailOtpBtn.addEventListener("click", handleSendEmailOtp);
+    }
     totpEnableForm.addEventListener("submit", handleEnableTotp);
     totpDisableForm.addEventListener("submit", handleDisableTotp);
     vaultForm.addEventListener("submit", handleVaultSubmit);
@@ -593,6 +665,9 @@
     });
 
     window.addEventListener("auth:signedout", () => {
+      cachedSetupData = null;
+      isCurrentAdmin = false;
+      if (totpAdminDiagnostics) totpAdminDiagnostics.hidden = true;
       vaultPassphrase.value = "";
       vaultTitle.value = "";
       vaultSecret.value = "";

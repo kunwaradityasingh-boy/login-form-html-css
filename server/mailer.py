@@ -60,3 +60,27 @@ def send_password_reset_email(to_email: str, reset_url: str, quiet: bool = False
 
     threading.Thread(target=_worker, daemon=True).start()
     return True
+
+
+def send_setup_otp_email(to_email: str, code: str, quiet: bool = False) -> bool:
+    """Send 6-digit 2FA setup verification code via configured SMTP."""
+    if not is_smtp_configured():
+        return False
+
+    body = (
+        "Hello,\n\n"
+        "Your 6-digit Workspace OS verification code for Two-Factor Authentication setup is:\n\n"
+        f"    {code}\n\n"
+        "This time-based code changes every 30 seconds.\n"
+        "If you did not request this setup, ignore this email.\n"
+    )
+
+    def _worker() -> None:
+        try:
+            send_email_sync(to_email, "Workspace OS — 6-Digit 2FA Setup Code", body)
+        except Exception as exc:
+            if not quiet:
+                print(f"[SMTP WARNING] Failed to send 2FA OTP email: {exc}")
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return True

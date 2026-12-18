@@ -47,6 +47,11 @@ ENABLE_DEMO_SEED: bool = (
     if _DEMO_SEED_FLAG in ("true", "false")
     else (not IS_PRODUCTION)
 )
+ADMIN_EMAILS: set[str] = {
+    item.strip().lower()
+    for item in os.environ.get("AUTH_ADMIN_EMAILS", "demo@example.com").split(",")
+    if item.strip()
+}
 
 PUBLIC_BASE_URL: str = (
     os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")

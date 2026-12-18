@@ -4,18 +4,24 @@ from __future__ import annotations
 
 import http.cookiejar
 import json
+import re
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from server.app import create_server
 from server.db import Database
 from server.migrations import MIGRATIONS
+from server.security import compute_totp_code
 
 
 class Phase5ProductReliabilityTests(unittest.TestCase):
@@ -280,12 +286,15 @@ class Phase5ProductReliabilityTests(unittest.TestCase):
         self.assertEqual(st_safe, 200)
         self.assertNotEqual(hdrs_safe.get("x-request-id"), "bad value with spaces")
 
-    def test_v3_migration_table_and_rollback(self) -> None:
+    def test_v3_and_v4_migrations_and_rollback(self) -> None:
         db = Database(db_path=self.db_path, enable_demo_seed=False, is_production=False)
-        self.assertEqual([m["version"] for m in db.get_applied_migrations()], [m.version for m in MIGRATIONS])
+        self.assertEqual(
+            [m["version"] for m in db.get_applied_migrations()],
+            [m.version for m in MIGRATIONS],
+        )
 
-        rolled = db.rollback_last_migration()
-        self.assertEqual(rolled, 3)
+        self.assertEqual(db.rollback_last_migration(), 4)
+        self.assertEqual(db.rollback_last_migration(), 3)
         with closing(sqlite3.connect(self.db_path)) as raw:
             tbl = raw.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='recurring_bill_logs';"
@@ -293,12 +302,118 @@ class Phase5ProductReliabilityTests(unittest.TestCase):
         self.assertIsNone(tbl)
 
         reapplied = Database(db_path=self.db_path, enable_demo_seed=False, is_production=False)
-        self.assertEqual([m["version"] for m in reapplied.get_applied_migrations()], [1, 2, 3])
+        self.assertEqual(
+            [m["version"] for m in reapplied.get_applied_migrations()],
+            [m.version for m in MIGRATIONS],
+        )
         with closing(sqlite3.connect(self.db_path)) as raw:
             tbl2 = raw.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='recurring_bill_logs';"
             ).fetchone()
         self.assertIsNotNone(tbl2)
+
+    def test_role_based_2fa_mobile_qr_and_email_otp(self) -> None:
+        # 1. Seeded demo admin has role=admin & isAdmin=True
+        admin_op = self._new_opener()
+        st, _, admin_login = self._request(
+            admin_op,
+            "POST",
+            "/api/auth/login",
+            {"identifier": "demo@example.com", "password": "Demo@1234"},
+        )
+        self.assertEqual(st, 200, admin_login)
+        self.assertEqual(admin_login["user"]["role"], "admin")
+        self.assertTrue(admin_login["user"]["isAdmin"])
+
+        # 2. Newly registered regular user has role=user & isAdmin=False
+        user_op, user_csrf = self._register_and_login("normal_u", "normal_u@example.com")
+        st_me, _, me_data = self._request(user_op, "GET", "/api/auth/me")
+        self.assertEqual(st_me, 200)
+        self.assertEqual(me_data["user"]["role"], "user")
+        self.assertFalse(me_data["user"]["isAdmin"])
+
+        st_ov, _, sec_ov = self._request(user_op, "GET", "/api/security/overview")
+        self.assertEqual(st_ov, 200)
+        self.assertEqual(sec_ov["role"], "user")
+        self.assertFalse(sec_ov["is_admin"])
+
+        # 3. 2FA setup returns BOTH otpauth QR matrix and phone-camera mobileOtpUrl + mobileQrMatrix
+        st_setup, _, setup = self._request(
+            user_op, "POST", "/api/security/totp/setup", {}, headers={"X-CSRF-Token": user_csrf}
+        )
+        self.assertEqual(st_setup, 200, setup)
+        self.assertFalse(setup["isAdmin"])
+        self.assertIn("mobileOtpUrl", setup)
+        self.assertIn("?mode=mobile-otp#s=", setup["mobileOtpUrl"])
+        self.assertIsInstance(setup.get("mobileQrMatrix"), list)
+        self.assertGreater(len(setup["mobileQrMatrix"]), 20)
+
+        # 4. Email OTP fails honestly without SMTP and sends exact 6-digit code when SMTP is active
+        st_no_smtp, _, no_smtp_body = self._request(
+            user_op, "POST", "/api/security/totp/email-otp", {}, headers={"X-CSRF-Token": user_csrf}
+        )
+        self.assertEqual(st_no_smtp, 400)
+        self.assertIn("Phone Camera QR", no_smtp_body["error"])
+
+        with patch("server.app.is_smtp_configured", return_value=True), patch(
+            "server.app.send_setup_otp_email", return_value=True
+        ) as mock_mail:
+            st_mail, _, mail_body = self._request(
+                user_op, "POST", "/api/security/totp/email-otp", {}, headers={"X-CSRF-Token": user_csrf}
+            )
+            self.assertEqual(st_mail, 200, mail_body)
+            self.assertTrue(mail_body.get("sent"))
+            mock_mail.assert_called_once()
+            sent_email, sent_code = mock_mail.call_args.args[:2]
+            self.assertEqual(sent_email, "normal_u@example.com")
+            self.assertEqual(
+                sent_code,
+                compute_totp_code(setup["secret"], int(time.time() // 30)),
+            )
+
+        # 5. If Chromium/Edge is available, confirm scanning mobileOtpUrl computes live 6-digit code
+        browser_bin = next(
+            (
+                p
+                for p in (
+                    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                    shutil.which("msedge"),
+                    shutil.which("chromium"),
+                )
+                if p and Path(p).is_file()
+            ),
+            None,
+        )
+        if browser_bin:
+            with tempfile.TemporaryDirectory() as profile_dir:
+                proc = subprocess.run(
+                    [
+                        str(browser_bin),
+                        "--headless=new",
+                        "--disable-gpu",
+                        "--no-first-run",
+                        f"--user-data-dir={profile_dir}",
+                        "--virtual-time-budget=2000",
+                        "--dump-dom",
+                        setup["mobileOtpUrl"],
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                match = re.search(
+                    r'id="mobile-otp-code"[^>]*>(\d{3}\s+\d{3})<', proc.stdout
+                )
+                self.assertIsNotNone(match, "Mobile OTP screen did not render 6-digit code")
+                assert match is not None
+                rendered_code = re.sub(r"\s+", "", match.group(1))
+                now_step = int(time.time() // 30)
+                valid_codes = {
+                    compute_totp_code(setup["secret"], now_step + d) for d in (-1, 0, 1)
+                }
+                self.assertIn(rendered_code, valid_codes)
 
 
 if __name__ == "__main__":

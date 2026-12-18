@@ -13,7 +13,7 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from . import config
 from .db import Database
@@ -27,11 +27,12 @@ from .finance import (
     validate_month,
     validate_tx_date,
 )
-from .mailer import send_password_reset_email
+from .mailer import is_smtp_configured, send_password_reset_email, send_setup_otp_email
 from .qrcode_svg import generate_qr_matrix
 from .security import (
     RateLimiter,
     build_otpauth_uri,
+    compute_totp_code,
     generate_recovery_codes,
     generate_totp_secret,
     sanitize_user_agent,
@@ -386,6 +387,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             "/api/auth/verify-2fa",
             "/api/security/totp/enable",
             "/api/security/totp/disable",
+            "/api/security/totp/email-otp",
         }
         if path in strict_paths:
             if not self._check_rate_limit(
@@ -408,6 +410,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             "/api/finance/bills": self._handle_create_bill,
             "/api/tasks": self._handle_create_task,
             "/api/security/totp/setup": self._handle_totp_setup,
+            "/api/security/totp/email-otp": self._handle_totp_email_otp,
             "/api/security/totp/enable": self._handle_totp_enable,
             "/api/security/totp/disable": self._handle_totp_disable,
             "/api/security/sessions/revoke-others": self._handle_revoke_other_sessions,
@@ -692,6 +695,8 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                     "id": user_id,
                     "username": str(user["username"]),
                     "email": str(user["email"]),
+                    "role": str(user["role"] or "user"),
+                    "isAdmin": str(user["role"] or "user") == "admin",
                     "totpEnabled": bool(int(user["totp_enabled"] or 0)),
                 },
             },
@@ -776,6 +781,8 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                     "id": int(session["user_id"]),
                     "username": str(session["username"]),
                     "email": str(session["email"]),
+                    "role": str(session["role"] or "user"),
+                    "isAdmin": str(session["role"] or "user") == "admin",
                     "totpEnabled": bool(int(session["totp_enabled"] or 0)),
                 },
             },
@@ -817,15 +824,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
 
         raw_token = self.db.create_password_reset(email)
         if raw_token:
-            base_url = (
-                config.PUBLIC_BASE_URL
-                or (
-                    f"https://{self.headers.get('Host')}"
-                    if getattr(self.server, "is_https", config.IS_HTTPS) and self.headers.get("Host")
-                    else f"http://{config.HOST}:{config.PORT}"
-                )
-            )
-            reset_url = f"{base_url}/?reset_token={raw_token}"
+            reset_url = f"{self._public_base_url()}/?reset_token={raw_token}"
             send_password_reset_email(
                 email.strip().lower(),
                 reset_url,
@@ -1410,6 +1409,16 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         )
         self._send_json(HTTPStatus.OK, overview)
 
+    def _public_base_url(self) -> str:
+        """Resolve public base URL from env config or validated Host header."""
+        if config.PUBLIC_BASE_URL:
+            return config.PUBLIC_BASE_URL
+        raw_host = (self.headers.get("Host") or "").strip()
+        if raw_host and re.fullmatch(r"[a-zA-Z0-9._:-]{1,120}", raw_host):
+            scheme = "https" if getattr(self.server, "is_https", config.IS_HTTPS) else "http"
+            return f"{scheme}://{raw_host}"
+        return f"http://{config.HOST}:{config.PORT}"
+
     def _handle_totp_setup(self) -> None:
         session = self._require_session(require_csrf=True)
         if not session:
@@ -1421,16 +1430,91 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             )
             return
         secret = generate_totp_secret()
+        account_email = str(session["email"])
         self.db.set_pending_totp_secret(int(session["user_id"]), secret)
-        otpauth_uri = build_otpauth_uri(secret, str(session["email"]))
+        otpauth_uri = build_otpauth_uri(secret, account_email)
+
+        base_url = self._public_base_url().rstrip("/")
+        mobile_otp_url = f"{base_url}/?mode=mobile-otp#s={quote(secret)}&a={quote(account_email)}"
+        if len(mobile_otp_url.encode("utf-8")) > 195:
+            mobile_otp_url = f"{base_url}/?mode=mobile-otp#s={quote(secret)}"
+
+        is_admin = str(session["role"] or "user") == "admin"
         self._send_json(
             HTTPStatus.OK,
             {
                 "secret": secret,
                 "otpauthUri": otpauth_uri,
                 "qrMatrix": generate_qr_matrix(otpauth_uri),
-                "message": "Scan the QR code or enter this secret in your authenticator app, then verify with a 6-digit code.",
+                "mobileOtpUrl": mobile_otp_url,
+                "mobileQrMatrix": generate_qr_matrix(mobile_otp_url),
+                "emailOtpAvailable": is_smtp_configured(),
+                "isAdmin": is_admin,
+                "message": "Scan the QR code with your phone camera to open a live 6-digit code, or switch to Authenticator App QR.",
             },
+        )
+
+    def _handle_totp_email_otp(self) -> None:
+        """Email the current 6-digit setup OTP to the signed-in user when SMTP is configured."""
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if not self.db.totp_cipher.is_configured:
+            self._send_json(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"error": "2FA encryption key is not configured on this server."},
+            )
+            return
+
+        user_id = int(session["user_id"])
+        try:
+            user = self.db.get_user_totp_state(user_id)
+        except (ValueError, RuntimeError):
+            self.db.clear_pending_totp_secret(user_id)
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Pending 2FA setup is invalid. Please generate a new QR code."},
+            )
+            return
+
+        if not user or not user["totp_pending_secret"]:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Start 2FA setup first before requesting an email code."},
+            )
+            return
+
+        pending_expires = int(user["totp_pending_expires_at"] or 0)
+        if pending_expires and int(time.time()) > pending_expires:
+            self.db.clear_pending_totp_secret(user_id)
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "2FA setup expired. Please generate a new QR code and try again."},
+            )
+            return
+
+        if not is_smtp_configured():
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {
+                    "error": "Email OTP delivery is not configured on this server. Scan the Phone Camera QR code above to get your 6-digit code directly on your mobile."
+                },
+            )
+            return
+
+        code = compute_totp_code(str(user["totp_pending_secret"]), int(time.time() // 30))
+        to_email = str(session["email"])
+        send_setup_otp_email(
+            to_email,
+            code,
+            quiet=bool(getattr(self.server, "quiet", False)),
+        )
+        self.db.log_security_event(
+            user_id, "2fa_email_otp_sent", self._client_ip(), f"Sent setup OTP to {to_email}"
+        )
+        self._send_json(
+            HTTPStatus.OK,
+            {"sent": True, "message": f"6-digit verification code sent to {to_email}."},
         )
 
     def _handle_totp_enable(self) -> None:

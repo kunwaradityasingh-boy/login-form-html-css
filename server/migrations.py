@@ -239,6 +239,14 @@ _V3_DOWN_SQL = """
 DROP TABLE IF EXISTS recurring_bill_logs;
 """
 
+_V4_UP_SQL = """
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+"""
+
+_V4_DOWN_SQL = """
+DROP INDEX IF EXISTS idx_users_role;
+"""
+
 
 @dataclass(frozen=True)
 class Migration:
@@ -284,6 +292,16 @@ def _v2_postgres_hook(conn) -> None:
     )
 
 
+def _v4_sqlite_hook(conn) -> None:
+    _ensure_sqlite_column(conn, "users", "role", "TEXT NOT NULL DEFAULT 'user'")
+
+
+def _v4_postgres_hook(conn) -> None:
+    conn.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';"
+    )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         version=1,
@@ -310,6 +328,16 @@ MIGRATIONS: tuple[Migration, ...] = (
         up_postgres=_V3_BILL_IDEMPOTENCY_SQL,
         down_sqlite=_V3_DOWN_SQL,
         down_postgres=_V3_DOWN_SQL,
+    ),
+    Migration(
+        version=4,
+        name="user_roles",
+        up_sqlite=_V4_UP_SQL,
+        up_postgres=_V4_UP_SQL,
+        down_sqlite=_V4_DOWN_SQL,
+        down_postgres=_V4_DOWN_SQL,
+        sqlite_pre_hook=_v4_sqlite_hook,
+        postgres_pre_hook=_v4_postgres_hook,
     ),
 )
 

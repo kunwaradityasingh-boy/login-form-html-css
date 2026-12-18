@@ -26,6 +26,13 @@
   const taskFilterPriority = document.getElementById("task-filter-priority");
   const taskFilterType = document.getElementById("task-filter-type");
 
+  const taskKpiTotal = document.getElementById("task-kpi-total");
+  const taskKpiActive = document.getElementById("task-kpi-active");
+  const taskKpiDone = document.getElementById("task-kpi-done");
+  const taskKpiRate = document.getElementById("task-kpi-rate");
+  const taskStatusChart = document.getElementById("task-status-chart");
+  const taskBreakdownChart = document.getElementById("task-breakdown-chart");
+
   const columns = {
     todo: document.getElementById("kanban-todo"),
     in_progress: document.getElementById("kanban-progress"),
@@ -73,6 +80,187 @@
     } catch {
       return "";
     }
+  }
+
+  function todayIsoDate() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function renderTaskAnalytics(tasks, grouped) {
+    const total = tasks.length;
+    const todoCount = grouped.todo.length;
+    const activeCount = grouped.in_progress.length;
+    const doneCount = grouped.done.length;
+    const rate = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+    if (taskKpiTotal) taskKpiTotal.textContent = String(total);
+    if (taskKpiActive) taskKpiActive.textContent = String(activeCount);
+    if (taskKpiDone) taskKpiDone.textContent = String(doneCount);
+    if (taskKpiRate) taskKpiRate.textContent = `${rate}%`;
+
+    renderStatusDonut(total, todoCount, activeCount, doneCount, rate);
+    renderBreakdownBars(tasks, total);
+  }
+
+  function renderStatusDonut(total, todoCount, activeCount, doneCount, rate) {
+    if (!taskStatusChart) return;
+    taskStatusChart.replaceChildren();
+
+    const wrap = document.createElement("div");
+    wrap.className = "task-donut-wrap";
+
+    const svgNs = "http://www.w3.org/2000/svg";
+    const radius = 44;
+    const circumference = 2 * Math.PI * radius;
+    const svg = document.createElementNS(svgNs, "svg");
+    svg.setAttribute("viewBox", "0 0 120 120");
+    svg.setAttribute("class", "task-donut-svg");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", `Task completion ${rate}%`);
+
+    const track = document.createElementNS(svgNs, "circle");
+    track.setAttribute("cx", "60");
+    track.setAttribute("cy", "60");
+    track.setAttribute("r", String(radius));
+    track.setAttribute("class", "donut-track");
+    svg.appendChild(track);
+
+    const segments = [
+      { key: "done", label: "Done", count: doneCount, color: "#0f766e" },
+      { key: "in_progress", label: "In Progress", count: activeCount, color: "#b45309" },
+      { key: "todo", label: "To Do", count: todoCount, color: "#78716c" },
+    ];
+
+    let offsetAcc = 0;
+    if (total > 0) {
+      segments.forEach((seg) => {
+        if (!seg.count) return;
+        const frac = seg.count / total;
+        const arcLen = frac * circumference;
+        const arc = document.createElementNS(svgNs, "circle");
+        arc.setAttribute("cx", "60");
+        arc.setAttribute("cy", "60");
+        arc.setAttribute("r", String(radius));
+        arc.setAttribute("fill", "none");
+        arc.setAttribute("stroke", seg.color);
+        arc.setAttribute("stroke-width", "12");
+        arc.setAttribute("stroke-dasharray", `${arcLen.toFixed(2)} ${circumference.toFixed(2)}`);
+        arc.setAttribute("stroke-dashoffset", `${(-offsetAcc).toFixed(2)}`);
+        arc.setAttribute("transform", "rotate(-90 60 60)");
+        arc.setAttribute("class", "task-donut-seg");
+        svg.appendChild(arc);
+        offsetAcc += arcLen;
+      });
+    }
+
+    const centerPct = document.createElementNS(svgNs, "text");
+    centerPct.setAttribute("x", "60");
+    centerPct.setAttribute("y", "58");
+    centerPct.setAttribute("text-anchor", "middle");
+    centerPct.setAttribute("class", "task-donut-val mono");
+    centerPct.textContent = `${rate}%`;
+
+    const centerSub = document.createElementNS(svgNs, "text");
+    centerSub.setAttribute("x", "60");
+    centerSub.setAttribute("y", "74");
+    centerSub.setAttribute("text-anchor", "middle");
+    centerSub.setAttribute("class", "task-donut-sub");
+    centerSub.textContent = "DONE";
+
+    svg.append(centerPct, centerSub);
+
+    const legend = document.createElement("ul");
+    legend.className = "task-legend-list";
+    segments.forEach((seg) => {
+      const pct = total > 0 ? Math.round((seg.count / total) * 100) : 0;
+      const li = document.createElement("li");
+      li.className = "task-legend-row";
+
+      const left = document.createElement("span");
+      left.className = "task-legend-label";
+      const dot = document.createElement("span");
+      dot.className = "task-legend-dot";
+      dot.style.backgroundColor = seg.color;
+      left.append(dot, document.createTextNode(seg.label));
+
+      const right = document.createElement("span");
+      right.className = "task-legend-num mono";
+      right.textContent = `${seg.count} (${pct}%)`;
+
+      li.append(left, right);
+      legend.appendChild(li);
+    });
+
+    wrap.append(svg, legend);
+    taskStatusChart.appendChild(wrap);
+  }
+
+  function renderBreakdownBars(tasks, total) {
+    if (!taskBreakdownChart) return;
+    taskBreakdownChart.replaceChildren();
+
+    const prioCounts = { critical: 0, high: 0, medium: 0, low: 0 };
+    const typeCounts = { task: 0, bug: 0, feature: 0 };
+    tasks.forEach((t) => {
+      if (prioCounts[t.priority] !== undefined) prioCounts[t.priority] += 1;
+      if (typeCounts[t.issue_type] !== undefined) typeCounts[t.issue_type] += 1;
+    });
+
+    const barsWrap = document.createElement("div");
+    barsWrap.className = "task-prio-bars";
+
+    const prioMeta = [
+      { key: "critical", label: "Critical", cls: "fill-critical" },
+      { key: "high", label: "High", cls: "fill-high" },
+      { key: "medium", label: "Medium", cls: "fill-medium" },
+      { key: "low", label: "Low", cls: "fill-low" },
+    ];
+
+    prioMeta.forEach((item) => {
+      const count = prioCounts[item.key];
+      const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+
+      const row = document.createElement("div");
+      row.className = "task-bar-row";
+
+      const head = document.createElement("div");
+      head.className = "task-bar-head";
+      const lbl = document.createElement("span");
+      lbl.textContent = item.label;
+      const val = document.createElement("span");
+      val.className = "mono";
+      val.textContent = `${count}`;
+      head.append(lbl, val);
+
+      const track = document.createElement("div");
+      track.className = "task-bar-track";
+      const fill = document.createElement("div");
+      fill.className = `task-bar-fill ${item.cls}`;
+      fill.style.width = `${pct}%`;
+      track.appendChild(fill);
+
+      row.append(head, track);
+      barsWrap.appendChild(row);
+    });
+
+    const typeRow = document.createElement("div");
+    typeRow.className = "task-type-pills";
+    [
+      { key: "task", label: "Tasks" },
+      { key: "bug", label: "Bugs" },
+      { key: "feature", label: "Features" },
+    ].forEach((tp) => {
+      const pill = document.createElement("span");
+      pill.className = `k-badge type-${tp.key}`;
+      pill.textContent = `${tp.label}: ${typeCounts[tp.key]}`;
+      typeRow.appendChild(pill);
+    });
+
+    taskBreakdownChart.append(barsWrap, typeRow);
   }
 
   function switchWorkspace(name) {
@@ -164,9 +352,13 @@
     });
   }
 
-  function buildTaskCard(task) {
+  function buildTaskCard(task, index = 0) {
     const li = document.createElement("li");
     li.className = "kanban-card";
+    li.dataset.priority = task.priority;
+    if (index < 8) {
+      li.style.animationDelay = `${index * 35}ms`;
+    }
 
     const badges = document.createElement("div");
     badges.className = "kanban-badges";
@@ -196,8 +388,9 @@
 
     if (task.due_date) {
       const due = document.createElement("p");
-      due.className = "kanban-due";
-      due.textContent = `Due: ${task.due_date}`;
+      const isOverdue = task.due_date < todayIsoDate() && task.status !== "done";
+      due.className = isOverdue ? "kanban-due is-overdue" : "kanban-due";
+      due.textContent = isOverdue ? `Overdue · ${task.due_date}` : `Due: ${task.due_date}`;
       li.appendChild(due);
     }
 
@@ -255,8 +448,10 @@
         return;
       }
 
-      items.forEach((task) => listEl.appendChild(buildTaskCard(task)));
+      items.forEach((task, idx) => listEl.appendChild(buildTaskCard(task, idx)));
     });
+
+    renderTaskAnalytics(tasks, grouped);
   }
 
   async function loadTasks() {
@@ -407,6 +602,7 @@
       exitEditMode();
       Object.values(columns).forEach((el) => el.replaceChildren());
       activityList.replaceChildren();
+      renderTaskAnalytics([], { todo: [], in_progress: [], done: [] });
       switchWorkspace("finance");
     });
   }
