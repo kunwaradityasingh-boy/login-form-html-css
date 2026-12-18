@@ -102,6 +102,20 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                 "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
             )
 
+    def _drain_small_unread_body(self) -> None:
+        if getattr(self, "_body_consumed", False):
+            return
+        try:
+            content_length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return
+        if 0 < content_length <= MAX_JSON_BODY_BYTES:
+            try:
+                self.rfile.read(content_length)
+            except Exception:
+                pass
+            self._body_consumed = True
+
     def _send_json(
         self,
         status: int,
@@ -109,6 +123,8 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         cookies: list[str] | None = None,
         extra_headers: dict[str, str] | None = None,
     ) -> None:
+        if status >= 400 and status != HTTPStatus.REQUEST_ENTITY_TOO_LARGE:
+            self._drain_small_unread_body()
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self._send_security_headers()
@@ -187,6 +203,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             return None
 
         raw_body = self.rfile.read(content_length) if content_length > 0 else b"{}"
+        self._body_consumed = True
         try:
             parsed = json.loads(raw_body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -280,14 +297,34 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
     def do_HEAD(self) -> None:
         self.do_GET()
 
+    def _safe_dispatch(self, fn) -> None:
+        try:
+            fn()
+        except Exception as exc:
+            if not getattr(self.server, "quiet", False):
+                print(f"[INTERNAL ERROR] {type(exc).__name__}")
+            try:
+                self._send_json(
+                    HTTPStatus.INTERNAL_SERVER_ERROR,
+                    {"error": "Internal server error."},
+                )
+            except Exception:
+                pass
+
     def do_GET(self) -> None:
+        self._safe_dispatch(self._dispatch_get)
+
+    def _dispatch_get(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
         if path.startswith("/api/"):
             if not self._check_rate_limit("api_global", getattr(self.server, "global_rate_limit", 120)):
                 return
         if path == "/api/health":
-            self._send_json(HTTPStatus.OK, {"status": "ok"})
+            if self.db.check_connectivity():
+                self._send_json(HTTPStatus.OK, {"status": "ok"})
+            else:
+                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"status": "degraded"})
             return
         if path == "/api/auth/config":
             self._send_json(
@@ -319,6 +356,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self._serve_static(path)
 
     def do_POST(self) -> None:
+        self._safe_dispatch(self._dispatch_post)
+
+    def _dispatch_post(self) -> None:
         path = urlparse(self.path).path
         if not self._verify_origin_and_content_type(require_json=True):
             return
@@ -377,6 +417,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
     def do_PUT(self) -> None:
+        self._safe_dispatch(self._dispatch_put)
+
+    def _dispatch_put(self) -> None:
         if not self._verify_origin_and_content_type(require_json=True):
             return
         if not self._check_rate_limit("api_global", getattr(self.server, "global_rate_limit", 120)):
@@ -398,6 +441,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
     def do_PATCH(self) -> None:
+        self._safe_dispatch(self._dispatch_patch)
+
+    def _dispatch_patch(self) -> None:
         if not self._verify_origin_and_content_type(require_json=True):
             return
         if not self._check_rate_limit("api_global", getattr(self.server, "global_rate_limit", 120)):
@@ -410,6 +456,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
     def do_DELETE(self) -> None:
+        self._safe_dispatch(self._dispatch_delete)
+
+    def _dispatch_delete(self) -> None:
         if not self._verify_origin_and_content_type(require_json=False):
             return
         if not self._check_rate_limit("api_global", getattr(self.server, "global_rate_limit", 120)):
@@ -1520,6 +1569,7 @@ def create_server(
     is_https: bool | None = None,
     enable_demo_seed: bool | None = None,
     totp_keys: str | None = None,
+    allow_ephemeral_db: bool | None = None,
 ) -> ThreadingHTTPServer:
     """Create and configure the multi-threaded Auth HTTP server."""
     effective_https = config.IS_HTTPS if is_https is None else is_https
@@ -1534,6 +1584,7 @@ def create_server(
         enable_demo_seed=effective_demo,
         totp_keys=totp_keys,
         is_production=effective_https if is_https is not None else None,
+        allow_ephemeral_db=allow_ephemeral_db,
     )  # type: ignore[attr-defined]
     httpd.static_root = static_root or config.BASE_DIR  # type: ignore[attr-defined]
     httpd.quiet = quiet  # type: ignore[attr-defined]

@@ -11,185 +11,17 @@ from datetime import date
 from pathlib import Path
 
 from . import config
+from .migrations import (
+    apply_migrations,
+    list_applied_migrations,
+    rollback_last_migration as run_migration_rollback,
+)
 from .security import (
     TotpSecretCipher,
     generate_token,
     hash_password,
     hash_token,
     verify_totp_code,
-)
-
-_SQLITE_SCHEMA = """
-CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    password_salt TEXT NOT NULL,
-    password_hash TEXT NOT NULL,
-    totp_secret TEXT NOT NULL DEFAULT '',
-    totp_pending_secret TEXT NOT NULL DEFAULT '',
-    totp_pending_expires_at INTEGER NOT NULL DEFAULT 0,
-    totp_enabled INTEGER NOT NULL DEFAULT 0,
-    totp_last_step INTEGER NOT NULL DEFAULT -1,
-    created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS sessions (
-    token_hash TEXT PRIMARY KEY,
-    user_id INTEGER NOT NULL,
-    csrf_token TEXT NOT NULL,
-    remember_me INTEGER NOT NULL DEFAULT 0,
-    expires_at INTEGER NOT NULL,
-    created_at INTEGER NOT NULL,
-    session_id TEXT NOT NULL DEFAULT '',
-    ip_address TEXT NOT NULL DEFAULT '',
-    user_agent TEXT NOT NULL DEFAULT '',
-    last_seen_at INTEGER NOT NULL DEFAULT 0,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS login_attempts (
-    attempt_key TEXT PRIMARY KEY,
-    failed_count INTEGER NOT NULL DEFAULT 0,
-    locked_until INTEGER NOT NULL DEFAULT 0,
-    updated_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS password_resets (
-    token_hash TEXT PRIMARY KEY,
-    user_id INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    used INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS transactions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    tx_type TEXT NOT NULL CHECK (tx_type IN ('income', 'expense')),
-    amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
-    category TEXT NOT NULL,
-    description TEXT NOT NULL,
-    tx_date TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_transactions_user_date
-ON transactions(user_id, tx_date DESC);
-
-CREATE TABLE IF NOT EXISTS budgets (
-    user_id INTEGER NOT NULL,
-    month TEXT NOT NULL,
-    limit_paise INTEGER NOT NULL CHECK (limit_paise >= 0),
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (user_id, month),
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS savings_goals (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    target_paise INTEGER NOT NULL CHECK (target_paise > 0),
-    saved_paise INTEGER NOT NULL DEFAULT 0 CHECK (saved_paise >= 0),
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS recurring_bills (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    category TEXT NOT NULL,
-    amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
-    due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
-    last_logged_month TEXT NOT NULL DEFAULT '',
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS tasks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL CHECK (status IN ('todo', 'in_progress', 'done')),
-    priority TEXT NOT NULL CHECK (priority IN ('low', 'medium', 'high', 'critical')),
-    issue_type TEXT NOT NULL CHECK (issue_type IN ('task', 'bug', 'feature')),
-    due_date TEXT NOT NULL DEFAULT '',
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_tasks_user_status
-ON tasks(user_id, status);
-
-CREATE TABLE IF NOT EXISTS task_activity (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    task_id INTEGER,
-    action TEXT NOT NULL,
-    details TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS mfa_challenges (
-    token_hash TEXT PRIMARY KEY,
-    user_id INTEGER NOT NULL,
-    remember_me INTEGER NOT NULL DEFAULT 0,
-    expires_at INTEGER NOT NULL,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS recovery_codes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    code_hash TEXT NOT NULL,
-    used INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS security_audit_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    event_type TEXT NOT NULL,
-    ip_address TEXT NOT NULL DEFAULT '',
-    details TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS vault_notes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    ciphertext_b64 TEXT NOT NULL,
-    iv_b64 TEXT NOT NULL,
-    salt_b64 TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS rate_limits (
-    bucket_key TEXT PRIMARY KEY,
-    window_start INTEGER NOT NULL,
-    hit_count INTEGER NOT NULL DEFAULT 0
-);
-"""
-
-_POSTGRES_SCHEMA = (
-    _SQLITE_SCHEMA.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
-    .replace(" COLLATE NOCASE", "")
-    + """
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (LOWER(username));
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email));
-"""
 )
 
 
@@ -242,6 +74,7 @@ class Database:
         enable_demo_seed: bool | None = None,
         totp_keys: str | None = None,
         is_production: bool | None = None,
+        allow_ephemeral_db: bool | None = None,
     ) -> None:
         explicit_url = (
             database_url
@@ -257,6 +90,16 @@ class Database:
             else bool(self.is_postgres or config.IS_HTTPS)
         )
         self.is_production = prod_mode
+        effective_allow_ephemeral = (
+            config.ALLOW_EPHEMERAL_DB
+            if allow_ephemeral_db is None
+            else bool(allow_ephemeral_db)
+        )
+        if prod_mode and not self.is_postgres and not effective_allow_ephemeral:
+            raise RuntimeError(
+                "Production mode requires DATABASE_URL (PostgreSQL). "
+                "Set AUTH_ALLOW_EPHEMERAL_DB=true only for temporary non-persistent previews."
+            )
         if enable_demo_seed is not None:
             self.enable_demo_seed = bool(enable_demo_seed)
         elif config._DEMO_SEED_FLAG in ("true", "false"):
@@ -279,6 +122,22 @@ class Database:
     def backend_name(self) -> str:
         return "postgresql" if self.is_postgres else "sqlite"
 
+    def check_connectivity(self) -> bool:
+        try:
+            with self._connect() as conn:
+                row = conn.execute("SELECT 1 AS ok;").fetchone()
+                return bool(row and int(row["ok"]) == 1)
+        except Exception:
+            return False
+
+    def get_applied_migrations(self) -> list[dict[str, object]]:
+        with self._connect() as conn:
+            return list_applied_migrations(conn)
+
+    def rollback_last_migration(self) -> int | None:
+        with self._connect() as conn:
+            return run_migration_rollback(conn, self.is_postgres)
+
     @contextmanager
     def _connect(self) -> Iterator[_CompatConn]:
         if self.is_postgres:
@@ -300,6 +159,8 @@ class Database:
         raw_sqlite = sqlite3.connect(self.db_path, timeout=10)
         raw_sqlite.row_factory = sqlite3.Row
         raw_sqlite.execute("PRAGMA foreign_keys = ON;")
+        raw_sqlite.execute("PRAGMA busy_timeout = 5000;")
+        raw_sqlite.execute("PRAGMA journal_mode = WAL;")
         wrapped = _CompatConn(raw_sqlite, is_postgres=False)
         try:
             yield wrapped
@@ -312,31 +173,7 @@ class Database:
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
-            conn.executescript(_POSTGRES_SCHEMA if self.is_postgres else _SQLITE_SCHEMA)
-            if self.is_postgres:
-                conn.execute(
-                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_expires_at INTEGER NOT NULL DEFAULT 0;"
-                )
-            else:
-                self._ensure_sqlite_column(conn, "users", "totp_secret", "TEXT NOT NULL DEFAULT ''")
-                self._ensure_sqlite_column(conn, "users", "totp_pending_secret", "TEXT NOT NULL DEFAULT ''")
-                self._ensure_sqlite_column(conn, "users", "totp_pending_expires_at", "INTEGER NOT NULL DEFAULT 0")
-                self._ensure_sqlite_column(conn, "users", "totp_enabled", "INTEGER NOT NULL DEFAULT 0")
-                self._ensure_sqlite_column(conn, "users", "totp_last_step", "INTEGER NOT NULL DEFAULT -1")
-                self._ensure_sqlite_column(conn, "sessions", "session_id", "TEXT NOT NULL DEFAULT ''")
-                self._ensure_sqlite_column(conn, "sessions", "ip_address", "TEXT NOT NULL DEFAULT ''")
-                self._ensure_sqlite_column(conn, "sessions", "user_agent", "TEXT NOT NULL DEFAULT ''")
-                self._ensure_sqlite_column(conn, "sessions", "last_seen_at", "INTEGER NOT NULL DEFAULT 0")
-
-    def _ensure_sqlite_column(
-        self, conn: _CompatConn, table: str, column: str, definition: str
-    ) -> None:
-        cols = {
-            row["name"]
-            for row in conn.execute(f"PRAGMA table_info({table});").fetchall()
-        }
-        if column not in cols:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition};")
+            apply_migrations(conn, self.is_postgres)
 
     def _seed_demo_user(self) -> None:
         with self._connect() as conn:

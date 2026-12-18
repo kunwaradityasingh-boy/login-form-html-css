@@ -77,6 +77,7 @@ class Phase1P0SecurityTests(unittest.TestCase):
         prod_db = Database(
             db_path=Path(self.temp_dir.name) / "prod.db",
             is_production=True,
+            allow_ephemeral_db=True,
             totp_keys="k1:prod-test-key",
         )
         self.assertFalse(prod_db.enable_demo_seed)
@@ -256,6 +257,7 @@ class Phase1P0SecurityTests(unittest.TestCase):
         prod_nokey = Database(
             db_path=Path(self.temp_dir.name) / "prod_nokey.db",
             is_production=True,
+            allow_ephemeral_db=True,
             totp_keys="",
         )
         self.assertFalse(prod_nokey.totp_cipher.is_configured)

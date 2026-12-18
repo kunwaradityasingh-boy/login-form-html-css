@@ -210,8 +210,8 @@ def _apply_format_and_version(
     fmt = _format_bits(mask)
 
     for i in range(15):
-        bit = (fmt >> i) & 1
-        # Horizontal / vertical top-left
+        bit = (fmt >> (14 - i)) & 1
+        # Horizontal / vertical top-left (MSB bit 14 at (8,0) .. LSB bit 0 at (0,8))
         if i < 6:
             matrix[8][i] = bit
         elif i == 6:
@@ -223,8 +223,8 @@ def _apply_format_and_version(
         else:
             matrix[14 - i][8] = bit
 
-        # Top-right & bottom-left
-        if i < 8:
+        # Bottom-left vertical (MSB bit 14..8) & Top-right horizontal (bit 7..LSB 0)
+        if i < 7:
             matrix[size - 1 - i][8] = bit
         else:
             matrix[8][size - 15 + i] = bit
@@ -291,7 +291,13 @@ def generate_qr_matrix(text: str) -> list[list[int]]:
     _place_finder(base, reserved, 0, size - 7)
     _place_finder(base, reserved, size - 7, 0)
 
-    # Timing patterns
+    # Alignment patterns must be placed before timing patterns so row/col 6 alignments are not skipped
+    align = _ALIGNMENT_POSITIONS[version]
+    for r in align:
+        for c in align:
+            _place_alignment(base, reserved, r, c)
+
+    # Timing patterns (placed after alignment so shared cells keep identical alternating values)
     for idx in range(8, size - 8):
         val = 1 if idx % 2 == 0 else 0
         base[6][idx] = val
@@ -302,12 +308,6 @@ def generate_qr_matrix(text: str) -> list[list[int]]:
     # Dark module
     base[4 * version + 9][8] = 1
     reserved[4 * version + 9][8] = True
-
-    # Alignment patterns
-    align = _ALIGNMENT_POSITIONS[version]
-    for r in align:
-        for c in align:
-            _place_alignment(base, reserved, r, c)
 
     # Reserve format & version info areas
     for i in range(9):

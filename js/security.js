@@ -340,19 +340,21 @@
     bg.setAttribute("fill", "#ffffff");
     svg.appendChild(bg);
 
+    const segments = [];
     for (let r = 0; r < matrix.length; r += 1) {
       const row = matrix[r];
       for (let c = 0; c < row.length; c += 1) {
         if (row[c]) {
-          const rect = document.createElementNS(svgNs, "rect");
-          rect.setAttribute("x", String(c + quiet));
-          rect.setAttribute("y", String(r + quiet));
-          rect.setAttribute("width", "1");
-          rect.setAttribute("height", "1");
-          rect.setAttribute("fill", "#101828");
-          svg.appendChild(rect);
+          segments.push(`M${c + quiet},${r + quiet}h1v1h-1z`);
         }
       }
+    }
+
+    if (segments.length) {
+      const path = document.createElementNS(svgNs, "path");
+      path.setAttribute("d", segments.join(""));
+      path.setAttribute("fill", "#000000");
+      svg.appendChild(path);
     }
 
     totpQrWrap.appendChild(svg);

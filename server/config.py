@@ -31,6 +31,9 @@ HOST: str = os.environ.get("AUTH_HOST", "0.0.0.0" if _CLOUD_PORT else "127.0.0.1
 # Optional PostgreSQL connection string (e.g., Neon / Supabase free tier)
 DATABASE_URL: str = os.environ.get("DATABASE_URL", "").strip()
 DB_PATH: Path = Path(os.environ.get("AUTH_DB_PATH", str(BASE_DIR / "data" / "auth.db")))
+ALLOW_EPHEMERAL_DB: bool = (
+    os.environ.get("AUTH_ALLOW_EPHEMERAL_DB", "false").lower() == "true"
+)
 
 IS_HTTPS: bool = (
     os.environ.get("AUTH_HTTPS", "false").lower() == "true"

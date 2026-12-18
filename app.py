@@ -21,7 +21,8 @@ def main() -> None:
         signal.signal(signal.SIGTERM, _shutdown_handler)
 
     print(f"Workspace OS running at http://{config.HOST}:{config.PORT}")
-    print("Demo user: demo@example.com / Demo@1234")
+    if getattr(server.db, "enable_demo_seed", False):
+        print("Demo user: demo@example.com / Demo@1234")
     print("Press Ctrl+C to stop.")
     try:
         server.serve_forever()
