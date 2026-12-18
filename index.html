@@ -185,6 +185,19 @@
                 </label>
               </div>
 
+              <div class="terms-row login-terms-row">
+                <label for="login-terms">
+                  <input id="login-terms" name="terms" type="checkbox" aria-describedby="login-terms-error" required />
+                  <span>
+                    I accept the
+                    <button type="button" class="link-btn" data-legal-tab="terms">Terms &amp; Conditions</button>,
+                    <button type="button" class="link-btn" data-legal-tab="privacy">Privacy Policy</button> &amp;
+                    <button type="button" class="link-btn" data-legal-tab="security">Security Policy</button>.
+                  </span>
+                </label>
+                <p class="field-error" id="login-terms-error" role="alert"></p>
+              </div>
+
               <button type="submit" class="btn" id="login-submit-btn">
                 <span class="btn-text">Continue</span>
                 <span class="btn-spinner" aria-hidden="true"></span>
@@ -703,6 +716,15 @@
           <button type="button" id="logout-btn" class="dash-btn-logout full">
             Sign out
           </button>
+          <div class="sidebar-legal-links">
+            <button type="button" class="link-btn" data-legal-tab="terms">Terms</button>
+            <span aria-hidden="true">·</span>
+            <button type="button" class="link-btn" data-legal-tab="privacy">Privacy</button>
+            <span aria-hidden="true">·</span>
+            <button type="button" class="link-btn" data-legal-tab="security">Security</button>
+            <span aria-hidden="true">·</span>
+            <button type="button" class="link-btn" data-legal-tab="desktop">Desktop</button>
+          </div>
         </div>
       </aside>
 
@@ -1430,5 +1452,84 @@
         </div>
       </main>
     </div>
+
+    <!-- Legal, Privacy, Security & Desktop Compliance Modal -->
+    <dialog id="legal-dialog" class="legal-dialog" aria-labelledby="legal-dialog-title">
+      <div class="legal-modal-head">
+        <div>
+          <h2 id="legal-dialog-title">Legal, Privacy &amp; Security Documentation</h2>
+          <p class="sec-sub compact-sub">Workspace OS Compliance Center · Web &amp; Desktop Standards</p>
+        </div>
+        <button type="button" id="legal-close-btn" class="dash-btn-secondary compact">Close</button>
+      </div>
+
+      <div class="legal-tabs" role="tablist" aria-label="Documentation Sections">
+        <button type="button" class="legal-tab is-active" data-legal-panel="terms" role="tab" aria-selected="true">
+          Terms &amp; Conditions
+        </button>
+        <button type="button" class="legal-tab" data-legal-panel="privacy" role="tab" aria-selected="false">
+          Privacy (DPDP/GDPR)
+        </button>
+        <button type="button" class="legal-tab" data-legal-panel="security" role="tab" aria-selected="false">
+          Security &amp; Vault
+        </button>
+        <button type="button" class="legal-tab" data-legal-panel="desktop" role="tab" aria-selected="false">
+          Desktop &amp; Distribution
+        </button>
+      </div>
+
+      <div class="legal-body">
+        <section class="legal-panel" id="legal-panel-terms" role="tabpanel">
+          <h3>1. Terms &amp; Conditions &amp; Acceptable Use Policy (AUP)</h3>
+          <p>
+            By signing in to or registering on Workspace OS, you agree to use FinTrack, TaskBoard, and Security Center strictly for lawful personal productivity and financial record-keeping.
+          </p>
+          <ul>
+            <li><strong>Account Responsibility:</strong> You are responsible for safeguarding your password, 2FA recovery codes, and encrypted vault passphrase.</li>
+            <li><strong>Prohibited Conduct:</strong> Automated scraping, credential stuffing, unauthorized cross-user access attempts (IDOR), or abuse of API rate limits are strictly prohibited and logged.</li>
+            <li><strong>Demo Environment:</strong> Shared demo accounts (when enabled on non-production previews) must not be used for storing sensitive real financial or personal secrets.</li>
+            <li><strong>Disclaimer of Financial Advice:</strong> FinTrack calculations are tracking aids only and do not constitute tax, legal, or regulated investment advice.</li>
+          </ul>
+        </section>
+
+        <section class="legal-panel" id="legal-panel-privacy" role="tabpanel" hidden>
+          <h3>2. Privacy Policy, Cookie Notice &amp; Data Protection (DPDP Act / GDPR)</h3>
+          <p>
+            Workspace OS follows data minimization: we collect only your username, email, hashed credentials, and records you explicitly store inside FinTrack, TaskBoard, and Vault.
+          </p>
+          <ul>
+            <li><strong>Strictly Necessary Cookies Only:</strong> Authentication relies solely on an <code>HttpOnly; SameSite=Lax</code> session cookie (<code>auth_session</code>). Zero ad-tech, analytics, or third-party tracking cookies are set.</li>
+            <li><strong>Password &amp; Secret Storage:</strong> Passwords use unique per-user salts with <code>scrypt</code>; 2FA secrets are authenticated-encrypted at rest (HKDF-SHA256 + Encrypt-then-MAC).</li>
+            <li><strong>User Rights &amp; Portability:</strong> You may export your transactions via CSV at any time, revoke active device sessions, and request permanent data deletion.</li>
+            <li><strong>Automated Audit Retention:</strong> Security &amp; FinTrack task-activity events retain IP/action metadata to protect accounts from unauthorized access.</li>
+          </ul>
+        </section>
+
+        <section class="legal-panel" id="legal-panel-security" role="tabpanel" hidden>
+          <h3>3. Information Security Policy, Zero-Knowledge Vault &amp; Vulnerability Disclosure</h3>
+          <p>
+            Workspace OS implements defense-in-depth controls modeled after OWASP ASVS standards across transport, sessions, and client cryptography.
+          </p>
+          <ul>
+            <li><strong>Zero-Knowledge Vault:</strong> Encrypted notes use Web Crypto API <strong>AES-256-GCM</strong> with <code>PBKDF2-SHA256</code> (100,000 iterations), unique 16-byte salt, and 12-byte IV inside your browser. Your passphrase never leaves memory and <strong>cannot be recovered by the server</strong>.</li>
+            <li><strong>Transport &amp; Headers:</strong> Production deployments enforce HTTPS/HSTS, strict Content-Security-Policy (<code>script-src 'self'</code>), anti-CSRF origin validation, and database-backed rate limiters.</li>
+            <li><strong>Responsible Disclosure (security.txt):</strong> Security researchers discovering flaws must report responsibly without accessing other users' data.</li>
+          </ul>
+        </section>
+
+        <section class="legal-panel" id="legal-panel-desktop" role="tabpanel" hidden>
+          <h3>4. Desktop Application Packaging, Code Signing &amp; Compliance</h3>
+          <p>
+            When packaging Workspace OS as a native desktop application (e.g., Windows MSIX/EXE, macOS DMG, or Linux AppImage), industry distribution compliance requires:
+          </p>
+          <ul>
+            <li><strong>Code Signing Certificates:</strong> Windows Authenticode (EV/OV) and Apple Developer ID Notarization to guarantee publisher identity and tamper protection.</li>
+            <li><strong>Checksums &amp; SBOM:</strong> Publish SHA-256 release hashes and a Software Bill of Materials (CycloneDX/SPDX) for every binary build.</li>
+            <li><strong>OS Least-Privilege &amp; Sandbox:</strong> Disable remote arbitrary code execution, isolate IPC channels, store local secrets in OS Keychain / Windows DPAPI rather than plaintext files, and enforce signed auto-updates.</li>
+            <li><strong>EULA &amp; Open-Source Notices:</strong> Bundle an End-User License Agreement and THIRD_PARTY_NOTICES attribution file with every installer.</li>
+          </ul>
+        </section>
+      </div>
+    </dialog>
   </body>
 </html>

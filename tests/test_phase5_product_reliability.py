@@ -415,6 +415,102 @@ class Phase5ProductReliabilityTests(unittest.TestCase):
                 }
                 self.assertIn(rendered_code, valid_codes)
 
+    def test_fintrack_automates_taskboard_for_user_and_admin_and_login_terms(self) -> None:
+        # 1. Explicit terms=False on /api/auth/login must be rejected with 400
+        bad_op = self._new_opener()
+        st_bad, _, bad_body = self._request(
+            bad_op,
+            "POST",
+            "/api/auth/login",
+            {"identifier": "demo@example.com", "password": "Demo@1234", "terms": False},
+        )
+        self.assertEqual(st_bad, 400)
+        self.assertIn("terms", bad_body.get("fields", {}))
+
+        # 2. Admin login with terms=True succeeds & triggers FinTrack -> TaskBoard auto-tracking
+        admin_op = self._new_opener()
+        st_adm, _, adm_login = self._request(
+            admin_op,
+            "POST",
+            "/api/auth/login",
+            {"identifier": "demo@example.com", "password": "Demo@1234", "terms": True},
+        )
+        self.assertEqual(st_adm, 200)
+        adm_csrf = adm_login["csrfToken"]
+
+        # Set tight budget (1000) and log expense (900 = 90%) -> triggers budget alert task
+        st_b, _, _ = self._request(
+            admin_op,
+            "PUT",
+            "/api/finance/budget",
+            {"month": "2026-12", "limit": "1000"},
+            headers={"X-CSRF-Token": adm_csrf},
+        )
+        self.assertEqual(st_b, 200)
+
+        st_tx, _, _ = self._request(
+            admin_op,
+            "POST",
+            "/api/finance/transactions",
+            {
+                "txType": "expense",
+                "amount": "900.00",
+                "category": "Food & Dining",
+                "description": "Team Dinner",
+                "txDate": "2026-12-18",
+            },
+            headers={"X-CSRF-Token": adm_csrf},
+        )
+        self.assertEqual(st_tx, 201)
+
+        # Create goal of 500 and contribute 500 -> triggers Goal Completed task
+        st_g, _, goal_res = self._request(
+            admin_op,
+            "POST",
+            "/api/finance/goals",
+            {"title": "Laptop Upgrade", "target": "500"},
+            headers={"X-CSRF-Token": adm_csrf},
+        )
+        self.assertEqual(st_g, 201)
+        st_c, _, _ = self._request(
+            admin_op,
+            "POST",
+            f"/api/finance/goals/{goal_res['goal']['id']}/contribute",
+            {"amount": "500"},
+            headers={"X-CSRF-Token": adm_csrf},
+        )
+        self.assertEqual(st_c, 200)
+
+        st_t, _, adm_tasks = self._request(admin_op, "GET", "/api/tasks")
+        self.assertEqual(st_t, 200)
+        titles = [t["title"] for t in adm_tasks["tasks"]]
+        self.assertIn("[Auto] Budget Alert (2026-12)", titles)
+        self.assertIn("[Auto] Goal Completed: Laptop Upgrade", titles)
+        auto_events = [a["details"] for a in adm_tasks["activity"]]
+        self.assertTrue(any("[Auto · Admin]" in d for d in auto_events), auto_events)
+
+        # 3. Regular user FinTrack actions auto-track with [Auto · User] isolated to that user
+        usr_op, usr_csrf = self._register_and_login("auto_u", "auto_u@example.com")
+        st_utx, _, _ = self._request(
+            usr_op,
+            "POST",
+            "/api/finance/transactions",
+            {
+                "txType": "income",
+                "amount": "2500.00",
+                "category": "Salary",
+                "description": "Bonus",
+                "txDate": "2026-12-18",
+            },
+            headers={"X-CSRF-Token": usr_csrf},
+        )
+        self.assertEqual(st_utx, 201)
+        st_ut, _, usr_tasks = self._request(usr_op, "GET", "/api/tasks")
+        self.assertEqual(st_ut, 200)
+        usr_events = [a["details"] for a in usr_tasks["activity"]]
+        self.assertTrue(any("[Auto · User]" in d and "Bonus" in d for d in usr_events), usr_events)
+        self.assertFalse(any("[Auto · Admin]" in d for d in usr_events))
+
 
 if __name__ == "__main__":
     unittest.main()

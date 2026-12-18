@@ -1164,6 +1164,123 @@ class Database:
             ).fetchone()
         return self._row_to_task(row)
 
+    def record_fintrack_automation(
+        self,
+        user_id: int,
+        actor_role: str,
+        actor_name: str,
+        action: str,
+        details: str,
+        smart_task: dict[str, str] | None = None,
+        budget_month: str | None = None,
+    ) -> None:
+        """Auto-log FinTrack user/admin activity to TaskBoard and trigger smart budget/goal tasks."""
+        now = int(time.time())
+        role_tag = "Admin" if actor_role == "admin" else "User"
+        actor = (actor_name or role_tag).strip()[:30]
+        full_details = f"[Auto · {role_tag}] {actor}: {details}"[:240]
+
+        with self._connect() as conn:
+            linked_task_id = None
+            if smart_task and smart_task.get("title"):
+                title = str(smart_task["title"])[:100]
+                existing = conn.execute(
+                    "SELECT id FROM tasks WHERE user_id = ? AND title = ? LIMIT 1;",
+                    (user_id, title),
+                ).fetchone()
+                if existing:
+                    linked_task_id = int(existing["id"])
+                    conn.execute(
+                        """
+                        UPDATE tasks
+                        SET description = ?, status = ?, priority = ?, updated_at = ?
+                        WHERE id = ? AND user_id = ?;
+                        """,
+                        (
+                            str(smart_task.get("description", ""))[:500],
+                            str(smart_task.get("status", "todo")),
+                            str(smart_task.get("priority", "medium")),
+                            now,
+                            linked_task_id,
+                            user_id,
+                        ),
+                    )
+                else:
+                    linked_task_id = conn.insert_id(
+                        """
+                        INSERT INTO tasks (user_id, title, description, status, priority, issue_type, due_date, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        """,
+                        (
+                            user_id,
+                            title,
+                            str(smart_task.get("description", ""))[:500],
+                            str(smart_task.get("status", "todo")),
+                            str(smart_task.get("priority", "medium")),
+                            str(smart_task.get("issue_type", "task")),
+                            str(smart_task.get("due_date", "")),
+                            now,
+                            now,
+                        ),
+                    )
+
+            conn.execute(
+                """
+                INSERT INTO task_activity (user_id, task_id, action, details, created_at)
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                (user_id, linked_task_id, f"auto_{action}", full_details, now),
+            )
+
+            if budget_month:
+                b_row = conn.execute(
+                    "SELECT limit_paise FROM budgets WHERE user_id = ? AND month = ?;",
+                    (user_id, budget_month),
+                ).fetchone()
+                if b_row and int(b_row["limit_paise"]) > 0:
+                    limit_p = int(b_row["limit_paise"])
+                    spent_p = int(
+                        conn.execute(
+                            """
+                            SELECT COALESCE(SUM(amount_paise), 0) AS total
+                            FROM transactions
+                            WHERE user_id = ? AND tx_type = 'expense' AND tx_date LIKE ?;
+                            """,
+                            (user_id, f"{budget_month}-%"),
+                        ).fetchone()["total"]
+                    )
+                    pct = int((spent_p * 100) // limit_p)
+                    if pct >= 80:
+                        alert_title = f"[Auto] Budget Alert ({budget_month})"
+                        alert_prio = "critical" if pct >= 100 else "high"
+                        alert_desc = (
+                            f"Monthly spending reached {pct}% (INR {spent_p / 100:,.2f} of INR {limit_p / 100:,.2f})."
+                        )
+                        existing_alert = conn.execute(
+                            "SELECT id FROM tasks WHERE user_id = ? AND title = ? LIMIT 1;",
+                            (user_id, alert_title),
+                        ).fetchone()
+                        if existing_alert:
+                            conn.execute(
+                                "UPDATE tasks SET description = ?, priority = ?, updated_at = ? WHERE id = ?;",
+                                (alert_desc, alert_prio, now, int(existing_alert["id"])),
+                            )
+                        else:
+                            alert_id = conn.insert_id(
+                                """
+                                INSERT INTO tasks (user_id, title, description, status, priority, issue_type, due_date, created_at, updated_at)
+                                VALUES (?, ?, ?, 'todo', ?, 'task', '', ?, ?);
+                                """,
+                                (user_id, alert_title, alert_desc, alert_prio, now, now),
+                            )
+                            conn.execute(
+                                """
+                                INSERT INTO task_activity (user_id, task_id, action, details, created_at)
+                                VALUES (?, ?, 'auto_budget_alert', ?, ?);
+                                """,
+                                (user_id, alert_id, f"[Auto · {role_tag}] Budget reached {pct}% for {budget_month}", now),
+                            )
+
     def update_task(
         self,
         user_id: int,

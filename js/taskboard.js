@@ -338,7 +338,8 @@
 
     activity.forEach((entry) => {
       const li = document.createElement("li");
-      li.className = "activity-item";
+      const isAuto = String(entry.action || "").startsWith("auto_");
+      li.className = isAuto ? "activity-item is-auto" : "activity-item";
 
       const text = document.createElement("span");
       text.textContent = entry.details;
@@ -372,6 +373,12 @@
     prioBadge.textContent = task.priority;
 
     badges.append(typeBadge, prioBadge);
+    if (String(task.title || "").startsWith("[Auto]")) {
+      const autoBadge = document.createElement("span");
+      autoBadge.className = "k-badge badge-auto";
+      autoBadge.textContent = "Auto";
+      badges.appendChild(autoBadge);
+    }
 
     const title = document.createElement("p");
     title.className = "kanban-title";
@@ -596,6 +603,10 @@
       if (activeWorkspace === "tasks") {
         loadTasks();
       }
+    });
+
+    window.addEventListener("fintrack:changed", () => {
+      loadTasks();
     });
 
     window.addEventListener("auth:signedout", () => {

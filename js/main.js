@@ -43,8 +43,11 @@
   const loginCapsWarning = document.getElementById("login-caps-warning");
   const loginSubmitBtn = document.getElementById("login-submit-btn");
   const rememberCheckbox = document.getElementById("remember-me");
+  const loginTerms = document.getElementById("login-terms");
   const demoBox = document.getElementById("demo-box");
   const fillDemoBtn = document.getElementById("fill-demo-btn");
+  const legalDialog = document.getElementById("legal-dialog");
+  const legalCloseBtn = document.getElementById("legal-close-btn");
 
   const registerUsername = document.getElementById("register-username");
   const registerEmail = document.getElementById("register-email");
@@ -548,10 +551,12 @@
 
     loginIdentifier.dataset.touched = "true";
     loginPassword.dataset.touched = "true";
+    if (loginTerms) loginTerms.dataset.touched = "true";
 
     const isIdValid = validateField(loginIdentifier, validators.loginIdentifier);
     const isPwValid = validateField(loginPassword, validators.loginPassword);
-    if (!isIdValid || !isPwValid) return;
+    const isTermsValid = loginTerms ? validateField(loginTerms, validators.terms, true) : true;
+    if (!isIdValid || !isPwValid || !isTermsValid) return;
 
     isSubmitting = true;
     setLoading(loginForm, true);
@@ -563,6 +568,7 @@
           identifier: loginIdentifier.value.trim(),
           password: loginPassword.value,
           rememberMe: rememberCheckbox.checked,
+          terms: loginTerms ? loginTerms.checked : true,
         },
       });
 
@@ -899,6 +905,7 @@
     fillDemoBtn.addEventListener("click", () => {
       loginIdentifier.value = "demo@example.com";
       loginPassword.value = "Demo@1234";
+      if (loginTerms) loginTerms.checked = true;
       clearFormErrors(loginForm);
       clearStatus();
       loginPassword.focus();
@@ -906,6 +913,9 @@
 
     bindLiveValidation(loginIdentifier, validators.loginIdentifier);
     bindLiveValidation(loginPassword, validators.loginPassword);
+    if (loginTerms) {
+      bindLiveValidation(loginTerms, validators.terms, true);
+    }
     bindLiveValidation(registerUsername, validators.registerUsername);
     bindLiveValidation(registerEmail, validators.email);
     bindLiveValidation(registerPassword, validators.strongPassword);
@@ -958,6 +968,47 @@
       mobileOtpCloseBtn.addEventListener("click", () => {
         stopMobileOtpLoop();
         switchView("login");
+      });
+    }
+
+    if (legalDialog) {
+      const activateLegalTab = (panelKey) => {
+        const key = panelKey || "terms";
+        legalDialog.querySelectorAll(".legal-tab").forEach((tab) => {
+          const active = tab.dataset.legalPanel === key;
+          tab.classList.toggle("is-active", active);
+          tab.setAttribute("aria-selected", String(active));
+        });
+        legalDialog.querySelectorAll(".legal-panel").forEach((panel) => {
+          panel.hidden = panel.id !== `legal-panel-${key}`;
+        });
+      };
+
+      document.querySelectorAll("[data-legal-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activateLegalTab(btn.dataset.legalTab);
+          if (typeof legalDialog.showModal === "function") {
+            legalDialog.showModal();
+          } else {
+            legalDialog.setAttribute("open", "");
+          }
+        });
+      });
+
+      legalDialog.querySelectorAll(".legal-tab").forEach((tab) => {
+        tab.addEventListener("click", () => activateLegalTab(tab.dataset.legalPanel));
+      });
+
+      if (legalCloseBtn) {
+        legalCloseBtn.addEventListener("click", () => {
+          if (typeof legalDialog.close === "function") legalDialog.close();
+        });
+      }
+
+      legalDialog.addEventListener("click", (event) => {
+        if (event.target === legalDialog && typeof legalDialog.close === "function") {
+          legalDialog.close();
+        }
       });
     }
 

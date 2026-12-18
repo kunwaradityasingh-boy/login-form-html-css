@@ -547,6 +547,7 @@
     }
 
     showDashStatus(data.message || "Monthly budget saved.", "success");
+    window.dispatchEvent(new CustomEvent("fintrack:changed"));
     await loadDashboardSummary();
   }
 
@@ -623,6 +624,7 @@
       isEditing ? "Transaction updated." : "Transaction added.",
       "success"
     );
+    window.dispatchEvent(new CustomEvent("fintrack:changed"));
     await loadDashboardSummary();
   }
 
@@ -640,6 +642,7 @@
       return;
     }
     showDashStatus("Transaction deleted.", "success");
+    window.dispatchEvent(new CustomEvent("fintrack:changed"));
     await loadDashboardSummary();
   }
 
@@ -666,6 +669,7 @@
     }
 
     showDashStatus(data.message || "CSV imported.", "success");
+    window.dispatchEvent(new CustomEvent("fintrack:changed"));
     await loadDashboardSummary();
   }
 
@@ -684,6 +688,7 @@
     }
     goalForm.reset();
     showDashStatus("Savings goal added.", "success");
+    window.dispatchEvent(new CustomEvent("fintrack:changed"));
     await loadDashboardSummary();
   }
 
@@ -701,6 +706,7 @@
       return;
     }
     showDashStatus(data.message || "Goal updated.", "success");
+    window.dispatchEvent(new CustomEvent("fintrack:changed"));
     await loadDashboardSummary();
   }
 
@@ -722,6 +728,7 @@
     }
     billForm.reset();
     showDashStatus("Recurring bill added.", "success");
+    window.dispatchEvent(new CustomEvent("fintrack:changed"));
     await loadDashboardSummary();
   }
 
@@ -740,6 +747,7 @@
       return;
     }
     showDashStatus(data.message || "Bill updated.", "success");
+    window.dispatchEvent(new CustomEvent("fintrack:changed"));
     await loadDashboardSummary();
   }
 

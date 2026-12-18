@@ -1635,6 +1635,17 @@ h3 {
   gap: 10px;
 }
 
+.activity-item.is-auto {
+  background: rgba(15, 118, 110, 0.05);
+  border-color: rgba(15, 118, 110, 0.22);
+}
+
+.badge-auto {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  border: 1px solid rgba(15, 118, 110, 0.25);
+}
+
 .activity-time {
   color: var(--text-muted);
   font-size: 11.5px;
@@ -2053,6 +2064,120 @@ h3 {
   .task-kpi-strip {
     grid-template-columns: 1fr;
   }
+}
+
+.login-terms-row {
+  margin: 0 0 16px 0;
+}
+
+.sidebar-legal-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  padding-top: 4px;
+}
+
+.sidebar-legal-links .link-btn {
+  font-size: 11.5px;
+}
+
+/* Native Legal & Security Documentation Dialog */
+.legal-dialog {
+  margin: auto;
+  width: min(680px, calc(100vw - 28px));
+  max-height: calc(100vh - 48px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  padding: 0;
+  box-shadow: 0 24px 60px rgba(20, 20, 19, 0.18);
+  overflow: hidden;
+  animation: panelReveal 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.legal-dialog::backdrop {
+  background: rgba(20, 20, 19, 0.45);
+  backdrop-filter: blur(2px);
+}
+
+.legal-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px 22px 14px 22px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+}
+
+.legal-modal-head h2 {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.legal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 22px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.legal-tab {
+  padding: 6px 11px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.legal-tab.is-active {
+  background: var(--brand-ink);
+  border-color: var(--brand-ink);
+  color: #ffffff;
+}
+
+.legal-body {
+  padding: 18px 22px 22px 22px;
+  max-height: 55vh;
+  overflow-y: auto;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.legal-panel h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+
+.legal-panel p {
+  margin-bottom: 10px;
+}
+
+.legal-panel ul {
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.legal-panel strong {
+  color: var(--text-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {

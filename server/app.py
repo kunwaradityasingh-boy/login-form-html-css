@@ -572,6 +572,16 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         password = str(body.get("password", ""))
         remember_me = bool(body.get("rememberMe", False))
 
+        if "terms" in body and body.get("terms") is not True:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {
+                    "error": "Please accept the Terms & Conditions to sign in.",
+                    "fields": {"terms": "You must accept the Terms & Conditions to sign in."},
+                },
+            )
+            return
+
         if err := validate_login_identifier(identifier):
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
@@ -950,6 +960,11 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
 
         rows = self.db.list_transactions_for_export(int(session["user_id"]), month)
         csv_bytes = build_transactions_csv(rows).encode("utf-8")
+        self._auto_track_fintrack(
+            session,
+            "export_csv",
+            f"Exported {len(rows)} transaction(s) to CSV for {month}",
+        )
 
         self.send_response(HTTPStatus.OK)
         self._send_security_headers()
@@ -993,6 +1008,24 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             "tx_date": str(tx_date),
         }, {}
 
+    def _auto_track_fintrack(
+        self,
+        session,
+        action: str,
+        details: str,
+        smart_task: dict[str, str] | None = None,
+        budget_month: str | None = None,
+    ) -> None:
+        self.db.record_fintrack_automation(
+            int(session["user_id"]),
+            str(session["role"] or "user"),
+            str(session["username"]),
+            action,
+            details,
+            smart_task=smart_task,
+            budget_month=budget_month,
+        )
+
     def _handle_add_transaction(self) -> None:
         session = self._require_session(require_csrf=True)
         if not session:
@@ -1016,6 +1049,13 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             str(parsed["category"]),
             str(parsed["description"]),
             str(parsed["tx_date"]),
+        )
+        amt_inr = int(parsed["amount_paise"]) / 100
+        self._auto_track_fintrack(
+            session,
+            "tx_added",
+            f"Added {parsed['tx_type']} INR {amt_inr:,.2f} ({parsed['category']}) — {parsed['description']}",
+            budget_month=str(parsed["tx_date"])[:7] if parsed["tx_type"] == "expense" else None,
         )
         self._send_json(
             HTTPStatus.CREATED,
@@ -1055,6 +1095,13 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Transaction not found."})
             return
 
+        amt_inr = int(parsed["amount_paise"]) / 100
+        self._auto_track_fintrack(
+            session,
+            "tx_updated",
+            f"Updated {parsed['tx_type']} INR {amt_inr:,.2f} ({parsed['category']}) — {parsed['description']}",
+            budget_month=str(parsed["tx_date"])[:7] if parsed["tx_type"] == "expense" else None,
+        )
         self._send_json(
             HTTPStatus.OK,
             {"message": "Transaction updated.", "transaction": updated},
@@ -1075,6 +1122,11 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             return
 
         count = self.db.bulk_add_transactions(int(session["user_id"]), items)
+        self._auto_track_fintrack(
+            session,
+            "csv_imported",
+            f"Imported {count} CSV transaction(s)",
+        )
         self._send_json(
             HTTPStatus.CREATED,
             {"message": f"Imported {count} transactions.", "importedCount": count},
@@ -1105,6 +1157,11 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         goal = self.db.create_savings_goal(
             int(session["user_id"]), title, target_paise, saved_paise
         )
+        self._auto_track_fintrack(
+            session,
+            "goal_created",
+            f"Created savings goal '{title}' (Target INR {target_paise / 100:,.2f})",
+        )
         self._send_json(
             HTTPStatus.CREATED, {"message": "Savings goal created.", "goal": goal}
         )
@@ -1131,6 +1188,25 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         if not updated:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Savings goal not found."})
             return
+        goal_done = int(updated["saved_paise"]) >= int(updated["target_paise"])
+        smart_task = (
+            {
+                "title": f"[Auto] Goal Completed: {updated['title']}",
+                "description": f"Saved INR {int(updated['saved_paise']) / 100:,.2f} of target INR {int(updated['target_paise']) / 100:,.2f}.",
+                "status": "done",
+                "priority": "medium",
+                "issue_type": "feature",
+                "due_date": "",
+            }
+            if goal_done
+            else None
+        )
+        self._auto_track_fintrack(
+            session,
+            "goal_contributed",
+            f"Contributed INR {amount_paise / 100:,.2f} to '{updated['title']}'",
+            smart_task=smart_task,
+        )
         self._send_json(
             HTTPStatus.OK, {"message": "Goal updated!", "goal": updated}
         )
@@ -1179,6 +1255,11 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         bill = self.db.create_recurring_bill(
             int(session["user_id"]), title, category, amount_paise, due_day
         )
+        self._auto_track_fintrack(
+            session,
+            "bill_created",
+            f"Scheduled recurring bill '{title}' (INR {amount_paise / 100:,.2f}, Day {due_day})",
+        )
         self._send_json(
             HTTPStatus.CREATED, {"message": "Recurring bill added.", "bill": bill}
         )
@@ -1200,6 +1281,22 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Recurring bill not found."})
             return
         already = bool(result["already_logged"])
+        if not already:
+            tx = result["transaction"]
+            self._auto_track_fintrack(
+                session,
+                "bill_logged",
+                f"Logged recurring bill '{tx['description']}' for {month} (INR {int(tx['amount_paise']) / 100:,.2f})",
+                smart_task={
+                    "title": f"[Auto] Paid Bill: {tx['description']} ({month})",
+                    "description": f"Automatically recorded recurring payment of INR {int(tx['amount_paise']) / 100:,.2f}.",
+                    "status": "done",
+                    "priority": "low",
+                    "issue_type": "task",
+                    "due_date": str(tx["tx_date"]),
+                },
+                budget_month=month,
+            )
         self._send_json(
             HTTPStatus.OK if already else HTTPStatus.CREATED,
             {
@@ -1237,6 +1334,11 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         if not deleted:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Transaction not found."})
             return
+        self._auto_track_fintrack(
+            session,
+            "tx_deleted",
+            f"Deleted transaction #{raw_id}",
+        )
         self._send_json(HTTPStatus.OK, {"message": "Transaction deleted."})
 
     def _handle_set_budget(self) -> None:
@@ -1257,6 +1359,12 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             return
 
         self.db.set_monthly_budget(int(session["user_id"]), month, limit_paise)
+        self._auto_track_fintrack(
+            session,
+            "budget_set",
+            f"Updated {month} budget limit to INR {limit_paise / 100:,.2f}",
+            budget_month=month,
+        )
         self._send_json(
             HTTPStatus.OK,
             {
