@@ -70,7 +70,7 @@ SMTP_USER: str = os.environ.get("SMTP_USER", "").strip()
 SMTP_PASS: str = os.environ.get("SMTP_PASS", "").strip()
 SMTP_FROM: str = os.environ.get("SMTP_FROM", "").strip()
 
-SESSION_TTL_SECONDS: int = int(os.environ.get("SESSION_TTL_SECONDS", str(15 * 60)))
+SESSION_TTL_SECONDS: int = int(os.environ.get("SESSION_TTL_SECONDS", str(5 * 60)))
 REMEMBER_SESSION_TTL_SECONDS: int = int(
     os.environ.get("REMEMBER_SESSION_TTL_SECONDS", str(24 * 60 * 60))
 )

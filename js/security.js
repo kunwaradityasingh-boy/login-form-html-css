@@ -11,6 +11,10 @@
   const secSmtpBadge = document.getElementById("sec-smtp-badge");
   const deleteAccountForm = document.getElementById("delete-account-form");
   const deleteAccountPassword = document.getElementById("delete-account-password");
+  const adminConsoleCard = document.getElementById("admin-console-card");
+  const adminGuardSummary = document.getElementById("admin-guard-summary");
+  const adminDbWarning = document.getElementById("admin-db-warning");
+  const adminUsersList = document.getElementById("admin-users-list");
 
   const totpStatusPill = document.getElementById("totp-status-pill");
   const totpSummary = document.getElementById("totp-summary");
@@ -315,6 +319,59 @@
     });
   }
 
+  function renderAdminUsers(adminData) {
+    if (!adminUsersList) return;
+    adminUsersList.replaceChildren();
+    const users = adminData.users || [];
+    if (!users.length) {
+      adminUsersList.appendChild(createEmptyItem("No accounts registered yet."));
+      return;
+    }
+
+    users.forEach((u) => {
+      const li = document.createElement("li");
+      li.className = "pro-item";
+
+      const top = document.createElement("div");
+      top.className = "pro-item-top";
+
+      const info = document.createElement("div");
+      const title = document.createElement("p");
+      title.className = "pro-item-title";
+      title.textContent = `${u.username} (${u.email})`;
+
+      const sub = document.createElement("p");
+      sub.className = "pro-item-sub mono";
+      sub.textContent = `Role: ${u.role} · ${u.email_verified ? "Verified" : "Unverified"}`;
+
+      info.append(title, sub);
+
+      const actions = document.createElement("div");
+      actions.className = "pro-item-actions";
+
+      const roleBtn = document.createElement("button");
+      roleBtn.type = "button";
+      roleBtn.className = "pro-action-btn admin-role-btn";
+      roleBtn.dataset.userId = String(u.id);
+      const nextRole = u.role === "admin" ? "user" : "admin";
+      roleBtn.dataset.nextRole = nextRole;
+      roleBtn.textContent = nextRole === "admin" ? "Make Admin" : "Set User";
+      actions.appendChild(roleBtn);
+
+      top.append(info, actions);
+      li.appendChild(top);
+      adminUsersList.appendChild(li);
+    });
+  }
+
+  async function loadAdminUsers() {
+    if (!window.AuthApi || !isCurrentAdmin) return;
+    const { ok, data } = await window.AuthApi.request("/api/admin/users");
+    if (ok) {
+      renderAdminUsers(data);
+    }
+  }
+
   async function loadSecurityOverview() {
     if (!window.AuthApi) return;
     const { ok, data } = await window.AuthApi.request("/api/security/overview");
@@ -353,6 +410,23 @@
     renderSessions(data.sessions || []);
     renderAuditLogs(data.audit_logs || []);
     renderVaultNotes(data.vault_notes || []);
+
+    if (adminConsoleCard) {
+      adminConsoleCard.hidden = !isCurrentAdmin;
+    }
+    if (adminDbWarning) {
+      adminDbWarning.hidden = !(isCurrentAdmin && data.is_ephemeral_db);
+    }
+    if (isCurrentAdmin) {
+      if (adminGuardSummary && data.rate_limiting) {
+        const rl = data.rate_limiting;
+        const mins = Math.max(1, Math.round((data.session_ttl_seconds || 300) / 60));
+        adminGuardSummary.textContent = `Auto-Logout: ${mins} min · Rate Limit: ${rl.global_per_min}/m global, ${rl.strict_per_min}/m strict · Lockout: ${rl.login_lockout_attempts} failed tries`;
+      }
+      await loadAdminUsers();
+    } else if (adminUsersList) {
+      adminUsersList.replaceChildren();
+    }
   }
 
   function renderQrSvg(matrix) {
@@ -723,6 +797,24 @@
       }
     });
 
+    if (adminUsersList) {
+      adminUsersList.addEventListener("click", async (event) => {
+        const btn = event.target.closest(".admin-role-btn");
+        if (!btn || !btn.dataset.userId) return;
+        clearStatus();
+        const { ok, data } = await window.AuthApi.request(
+          `/api/admin/users/${encodeURIComponent(btn.dataset.userId)}/role`,
+          { method: "PATCH", body: { role: btn.dataset.nextRole } }
+        );
+        if (!ok) {
+          showStatus(data.error || "Unable to update role.", "error");
+          return;
+        }
+        showStatus(data.message, "success");
+        await loadAdminUsers();
+      });
+    }
+
     window.addEventListener("workspace:changed", (event) => {
       if (event.detail && event.detail.workspace === "security") {
         loadSecurityOverview();
@@ -734,6 +826,8 @@
       isCurrentAdmin = false;
       if (totpAdminDiagnostics) totpAdminDiagnostics.hidden = true;
       if (secInfraPills) secInfraPills.hidden = true;
+      if (adminConsoleCard) adminConsoleCard.hidden = true;
+      if (adminUsersList) adminUsersList.replaceChildren();
       if (deleteAccountPassword) deleteAccountPassword.value = "";
       vaultPassphrase.value = "";
       vaultTitle.value = "";

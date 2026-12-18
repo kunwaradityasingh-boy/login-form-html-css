@@ -1895,6 +1895,63 @@ class Database:
             conn.execute("DELETE FROM users WHERE id = ?;", (user_id,))
         return "deleted"
 
+    def get_admin_overview(self) -> dict[str, object]:
+        """Return safe aggregate metrics and user role directory for admin sessions only."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, username, email, role, email_verified, created_at
+                FROM users
+                ORDER BY id ASC;
+                """
+            ).fetchall()
+        users_list = [
+            {
+                "id": int(r["id"]),
+                "username": str(r["username"]),
+                "email": str(r["email"]),
+                "role": str(r["role"] or "user"),
+                "email_verified": bool(int(r["email_verified"] or 0) == 1),
+                "created_at": int(r["created_at"]),
+            }
+            for r in rows
+        ]
+        return {
+            "total_users": len(users_list),
+            "admin_count": sum(1 for u in users_list if u["role"] == "admin"),
+            "verified_count": sum(1 for u in users_list if u["email_verified"]),
+            "users": users_list,
+        }
+
+    def update_user_role(
+        self, actor_user_id: int, target_user_id: int, new_role: str
+    ) -> str:
+        """Promote or demote a user role ('admin' | 'user') with self/demo safeguards."""
+        if new_role not in ("admin", "user"):
+            return "invalid_role"
+        if actor_user_id == target_user_id:
+            return "self_protected"
+        with self._connect() as conn:
+            target = conn.execute(
+                "SELECT id, email, role FROM users WHERE id = ?;", (target_user_id,)
+            ).fetchone()
+            if not target:
+                return "not_found"
+            if self.enable_demo_seed and str(target["email"]).lower() == "demo@example.com":
+                return "demo_protected"
+            conn.execute(
+                "UPDATE users SET role = ? WHERE id = ?;", (new_role, target_user_id)
+            )
+            now = int(time.time())
+            conn.execute(
+                """
+                INSERT INTO security_audit_logs (user_id, event_type, ip_address, details, created_at)
+                VALUES (?, 'role_updated', 'admin', ?, ?);
+                """,
+                (actor_user_id, f"Set user #{target_user_id} role to {new_role}", now),
+            )
+        return "updated"
+
     def check_shared_rate_limit(
         self, bucket_key: str, limit: int, window_seconds: int = 60
     ) -> int:

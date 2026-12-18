@@ -8,6 +8,8 @@ services:
     envVars:
       - key: AUTH_HTTPS
         value: "true"
+      - key: SESSION_TTL_SECONDS
+        value: "300"
       - key: AUTH_ENABLE_DEMO_SEED
         value: "false"
       - key: TOTP_ENCRYPTION_KEY

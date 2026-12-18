@@ -46,3 +46,5 @@ Every API response includes `X-Request-Id` (`BE-006`) and strict security header
 | `POST` | `/api/security/totp/disable` | Requires current password + valid 2FA/recovery code |
 | `DELETE` / `POST` | `/api/security/sessions/{sid}`, `/revoke-others`, `/revoke-all` | Device session revocation |
 | `POST` / `DELETE` | `/api/security/vault`, `/api/security/vault/{id}` | Stores AES-256-GCM ciphertext (`ciphertextB64`, `ivB64`, `saltB64`) only |
+| `GET` | `/api/admin/users` | Admin-only (`403` for `user`): returns user directory & role counts |
+| `PATCH` | `/api/admin/users/{id}/role` | Admin-only + CSRF + strict rate limit: toggles `admin`/`user` role |

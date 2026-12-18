@@ -279,6 +279,22 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
 
         return session
 
+    def _require_admin(self, require_csrf: bool = False):
+        """Enforce admin role strictly server-side; reject regular users with 403."""
+        session = self._require_session(require_csrf=require_csrf)
+        if not session:
+            return None
+        if str(session["role"] or "user") != "admin":
+            self.db.log_security_event(
+                int(session["user_id"]),
+                "unauthorized_admin_probe",
+                self._client_ip(),
+                f"Blocked non-admin access to {urlparse(self.path).path}",
+            )
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "Admin access required."})
+            return None
+        return session
+
     def _client_ip(self) -> str:
         if getattr(self.server, "is_https", False):
             forwarded = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
@@ -371,6 +387,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/security/overview":
             self._handle_security_overview()
             return
+        if path == "/api/admin/users":
+            self._handle_admin_users()
+            return
         if path.startswith("/api/"):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
             return
@@ -394,6 +413,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             "/api/auth/verify-email",
             "/api/auth/resend-verification",
             "/api/auth/delete-account",
+            "/api/security/totp/setup",
             "/api/security/totp/enable",
             "/api/security/totp/disable",
             "/api/security/totp/email-otp",
@@ -482,6 +502,10 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         if path.startswith("/api/tasks/") and path.endswith("/status"):
             raw_id = path[len("/api/tasks/") : -len("/status")].strip("/")
             self._handle_patch_task_status(raw_id)
+            return
+        if path.startswith("/api/admin/users/") and path.endswith("/role"):
+            raw_id = path[len("/api/admin/users/") : -len("/role")].strip("/")
+            self._handle_admin_update_role(raw_id)
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
 
@@ -585,6 +609,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         )
 
     def _handle_login(self) -> None:
+        login_spray_limit = max(25, getattr(self.server, "strict_rate_limit", 12) * 3)
+        if not self._check_rate_limit("strict:/api/auth/login", login_spray_limit, shared=True):
+            return
         body = self._read_json_body()
         if body is None:
             return
@@ -1601,7 +1628,53 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             overview.get("db_backend") == "sqlite"
             and getattr(self.db, "is_production", False)
         )
+        overview["session_ttl_seconds"] = config.SESSION_TTL_SECONDS
+        if overview.get("is_admin"):
+            overview["rate_limiting"] = {
+                "active": True,
+                "global_per_min": getattr(self.server, "global_rate_limit", 120),
+                "strict_per_min": getattr(self.server, "strict_rate_limit", 12),
+                "login_lockout_attempts": config.MAX_FAILED_ATTEMPTS,
+            }
         self._send_json(HTTPStatus.OK, overview)
+
+    def _handle_admin_users(self) -> None:
+        session = self._require_admin(require_csrf=False)
+        if not session:
+            return
+        self._send_json(HTTPStatus.OK, self.db.get_admin_overview())
+
+    def _handle_admin_update_role(self, raw_id: str) -> None:
+        if not self._check_rate_limit(
+            "strict:/api/admin/role",
+            getattr(self.server, "strict_rate_limit", 12),
+            shared=True,
+        ):
+            return
+        session = self._require_admin(require_csrf=True)
+        if not session:
+            return
+        if not raw_id.isdigit():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid user ID."})
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        new_role = str(body.get("role", "")).strip().lower()
+        outcome = self.db.update_user_role(int(session["user_id"]), int(raw_id), new_role)
+        if outcome == "invalid_role":
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Role must be 'admin' or 'user'."})
+            return
+        if outcome in ("self_protected", "demo_protected"):
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"error": "Cannot modify role for your own active session or seeded demo admin."},
+            )
+            return
+        if outcome == "not_found":
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "User not found."})
+            return
+        self._send_json(HTTPStatus.OK, {"message": f"Updated user role to {new_role}.", "role": new_role})
 
     def _public_base_url(self) -> str:
         """Resolve public base URL from env config or validated Host header."""

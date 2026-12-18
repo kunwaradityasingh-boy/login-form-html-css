@@ -70,12 +70,14 @@
   const sessionExpiryEl = document.getElementById("session-expiry");
   const logoutBtn = document.getElementById("logout-btn");
 
+  const IDLE_LOGOUT_MS = 5 * 60 * 1000;
   let csrfToken = "";
   let pendingResetToken = "";
   let pendingMfaToken = "";
   let lockoutIntervalId = null;
   let lockoutUntilMs = 0;
   let sessionIntervalId = null;
+  let lastActivityMs = Date.now();
   let mobileOtpIntervalId = null;
   let activeMobileSecret = "";
   let activeMobileCodeRaw = "";
@@ -513,6 +515,7 @@
 
   function renderSession(user, session) {
     stopSessionTimer();
+    lastActivityMs = Date.now();
     sessionUserEl.textContent = `${user.username} (${user.email})`;
     if (userRoleBadge) {
       userRoleBadge.hidden = !user.isAdmin;
@@ -520,20 +523,29 @@
 
     const refreshExpiry = () => {
       const remaining = session.expiresAt - Date.now();
+      const idleElapsed = Date.now() - lastActivityMs;
+      if (idleElapsed >= IDLE_LOGOUT_MS) {
+        handleLogout({
+          broadcast: true,
+          reason: "Signed out automatically after 5 minutes of inactivity.",
+        });
+        return;
+      }
       if (remaining <= 0) {
         stopSessionTimer();
         csrfToken = "";
         clearSensitiveInputs();
         window.dispatchEvent(new CustomEvent("auth:signedout"));
         showStatus(
-          "Session expired for your security. Please sign in again.",
+          "Session expired after 5 minutes for your security. Please sign in again.",
           "error"
         );
         switchView("login", { preserveStatus: true });
         return;
       }
-      const mode = session.remember ? "Persistent" : "Tab Session";
-      sessionExpiryEl.textContent = `${mode} · ${formatRemainingTime(remaining)}`;
+      const mode = session.remember ? "Persistent" : "5m Session";
+      const displayMs = session.remember ? Math.min(remaining, IDLE_LOGOUT_MS - idleElapsed) : remaining;
+      sessionExpiryEl.textContent = `${mode} · ${formatRemainingTime(displayMs)}`;
     };
 
     refreshExpiry();
@@ -726,6 +738,7 @@
       registerForm.reset();
       clearFormErrors(registerForm);
       clearSensitiveInputs();
+      writeStorage(STORAGE_KEYS.rememberedIdentifier, createdEmail);
       loginIdentifier.value = createdEmail;
       showStatus(
         data.message || "Account created securely! You can now sign in.",
@@ -820,7 +833,7 @@
     }
   }
 
-  async function handleLogout({ broadcast = true } = {}) {
+  async function handleLogout({ broadcast = true, reason = "" } = {}) {
     stopSessionTimer();
     try {
       await apiRequest("/api/auth/logout", { method: "POST", body: {} });
@@ -833,7 +846,7 @@
       writeStorage(STORAGE_KEYS.logoutSync, String(Date.now()));
     }
     window.dispatchEvent(new CustomEvent("auth:signedout"));
-    showStatus("You have been signed out.", "success");
+    showStatus(reason || "You have been signed out.", reason ? "error" : "success");
     switchView("login", { preserveStatus: true });
   }
 
@@ -1028,6 +1041,12 @@
         }
       });
     }
+
+    ["pointerdown", "keydown", "touchstart", "scroll"].forEach((evtName) => {
+      window.addEventListener(evtName, () => {
+        if (!views.session.hidden) lastActivityMs = Date.now();
+      }, { passive: true });
+    });
 
     window.addEventListener("storage", (event) => {
       if (event.key === STORAGE_KEYS.logoutSync && !views.session.hidden) {

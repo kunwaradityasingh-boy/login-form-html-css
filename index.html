@@ -1488,6 +1488,21 @@
                   </button>
                 </form>
               </section>
+
+              <!-- Admin-Only Role & Security Control Panel -->
+              <section id="admin-console-card" class="dash-card" aria-labelledby="admin-console-heading" hidden>
+                <div class="card-header">
+                  <h2 id="admin-console-heading">Admin Control Console</h2>
+                  <span class="role-badge mono">Admin Only</span>
+                </div>
+                <p class="sec-sub" id="admin-guard-summary">
+                  Rate limiter and 5-minute inactivity logout active.
+                </p>
+                <p class="status-banner is-error" id="admin-db-warning" hidden>
+                  Temporary SQLite active on cloud host — connect Neon PostgreSQL DATABASE_URL in Render so accounts never reset on restart.
+                </p>
+                <ul id="admin-users-list" class="pro-list"></ul>
+              </section>
             </div>
           </div>
         </div>

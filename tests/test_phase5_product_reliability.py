@@ -608,6 +608,99 @@ class Phase5ProductReliabilityTests(unittest.TestCase):
         )
         self.assertEqual(st_adm_del, 403)
 
+    def test_five_minute_logout_strict_admin_rbac_and_rate_limits(self) -> None:
+        from server import config
+
+        self.assertEqual(config.SESSION_TTL_SECONDS, 300)
+
+        # 1. Normal user logs in -> expires in ~300s (5 minutes) & blocked from Admin API (403)
+        usr_op, usr_csrf = self._register_and_login("rbac_usr", "rbac_usr@example.com")
+        st_me, _, me_body = self._request(usr_op, "GET", "/api/auth/me")
+        self.assertEqual(st_me, 200)
+        ttl_remaining_sec = (me_body["session"]["expiresAt"] / 1000) - time.time()
+        self.assertGreater(ttl_remaining_sec, 250)
+        self.assertLessEqual(ttl_remaining_sec, 305)
+
+        st_adm_deny, _, _ = self._request(usr_op, "GET", "/api/admin/users")
+        self.assertEqual(st_adm_deny, 403)
+
+        st_role_deny, _, _ = self._request(
+            usr_op,
+            "PATCH",
+            "/api/admin/users/1/role",
+            {"role": "admin"},
+            headers={"X-CSRF-Token": usr_csrf},
+        )
+        self.assertEqual(st_role_deny, 403)
+
+        st_ov_usr, _, ov_usr = self._request(usr_op, "GET", "/api/security/overview")
+        self.assertEqual(st_ov_usr, 200)
+        self.assertNotIn("rate_limiting", ov_usr)
+
+        # 2. Admin logs in -> receives Admin users directory & rate-limit posture, can promote/demote normal user
+        adm_op = self._new_opener()
+        st_al, _, adm_data = self._request(
+            adm_op,
+            "POST",
+            "/api/auth/login",
+            {"identifier": "demo@example.com", "password": "Demo@1234", "terms": True},
+        )
+        self.assertEqual(st_al, 200)
+        adm_csrf = adm_data["csrfToken"]
+
+        st_ov_adm, _, ov_adm = self._request(adm_op, "GET", "/api/security/overview")
+        self.assertEqual(st_ov_adm, 200)
+        self.assertTrue(ov_adm["rate_limiting"]["active"])
+        self.assertEqual(ov_adm["session_ttl_seconds"], 300)
+
+        st_list, _, list_body = self._request(adm_op, "GET", "/api/admin/users")
+        self.assertEqual(st_list, 200)
+        target = next(u for u in list_body["users"] if u["email"] == "rbac_usr@example.com")
+        self.assertEqual(target["role"], "user")
+
+        st_prom, _, prom_body = self._request(
+            adm_op,
+            "PATCH",
+            f"/api/admin/users/{target['id']}/role",
+            {"role": "admin"},
+            headers={"X-CSRF-Token": adm_csrf},
+        )
+        self.assertEqual(st_prom, 200)
+        self.assertEqual(prom_body["role"], "admin")
+
+        # 3. Anti-spray rate limiter on /api/auth/login blocks excessive IP bursts with 429
+        spray_srv = create_server(
+            host="127.0.0.1",
+            port=0,
+            db_path=Path(self.temp_dir.name) / "spray.db",
+            quiet=True,
+            is_https=False,
+            global_rate_limit=500,
+            strict_rate_limit=2,  # max(25, 2*3) = 25 calls allowed before 429
+        )
+        spray_thread = threading.Thread(target=spray_srv.serve_forever, daemon=True)
+        spray_thread.start()
+        try:
+            spray_base = f"http://127.0.0.1:{spray_srv.server_address[1]}"
+            spray_op = self._new_opener()
+            statuses: list[int] = []
+            for idx in range(27):
+                req = urllib.request.Request(
+                    f"{spray_base}/api/auth/login",
+                    data=json.dumps({"identifier": f"user{idx}@example.com", "password": "BadPassword1"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                try:
+                    with spray_op.open(req, timeout=5) as resp:
+                        statuses.append(resp.status)
+                except urllib.error.HTTPError as err:
+                    statuses.append(err.code)
+            self.assertIn(429, statuses)
+        finally:
+            spray_srv.shutdown()
+            spray_srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

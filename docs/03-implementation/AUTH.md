@@ -7,7 +7,7 @@
 ## 1. Authentication & Session Lifecycle
 - **Password Storage:** `scrypt` (`hash_password`) with unique per-user random salt.
 - **Login Terms Enforcement:** Browser UI requires `#login-terms` check; server rejects explicit `"terms": false` on `POST /api/auth/login` with HTTP `400`.
-- **Sessions:** Stored hashed (`SHA-256`) in `sessions`; delivered exclusively via `HttpOnly; SameSite=Lax; Path=/` cookie (`auth_session`, plus `Secure` when `is_https=True`). Tab sessions expire in 15m (`900s`); Remember Me sessions expire in 24h (`86400s`).
+- **Sessions:** Stored hashed (`SHA-256`) in `sessions`; delivered exclusively via `HttpOnly; SameSite=Lax; Path=/` cookie (`auth_session`, plus `Secure` when `is_https=True`). Tab sessions and inactivity auto-logout expire in **5 minutes (`300s`)**; Remember Me sessions expire in 24h (`86400s`) or on 5m inactivity.
 - **Brute-Force Lockout:** 5 failed password or MFA attempts trigger a `429 Retry-After` lockout window (`30s`).
 
 ## 2. Two-Factor Authentication (TOTP)
@@ -18,5 +18,6 @@
 ## 3. Role-Based Access Control (`RBAC.md` Coverage)
 - Roles (`users.role`, Migration `v4`): `'admin'` vs `'user'`.
 - Registration defaults every user to `'user'` unless normalized email matches `config.ADMIN_EMAILS`.
-- **Frontend UI Separation:** `#user-role-badge` and `#totp-admin-diagnostics` (raw Base32 Secret Key & `otpauth://` URI) render strictly when `isAdmin === true`. Standard users receive the clean Mobile Camera QR live OTP workflow (`#mobile-otp-view`) without exposing raw setup strings.
+- **Frontend UI Separation:** `#user-role-badge`, `#admin-console-card`, and `#totp-admin-diagnostics` (raw Base32 Secret Key & `otpauth://` URI) render strictly when `isAdmin === true`. Standard users receive the clean Mobile Camera QR live OTP workflow (`#mobile-otp-view`) without exposing raw setup strings.
+- **Admin Endpoints (`/api/admin/users`, `/api/admin/users/{id}/role`):** Strictly return `403` for standard `user` accounts and log `unauthorized_admin_probe` audit events.
 - **Resource Ownership (IDOR/BOLA):** All FinTrack, TaskBoard, Session, and Vault endpoints filter queries by authenticated `session["user_id"]`.
