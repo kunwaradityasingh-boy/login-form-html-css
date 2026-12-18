@@ -97,7 +97,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Permitted-Cross-Domain-Policies", "none")
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        if config.IS_HTTPS:
+        if getattr(self.server, "is_https", config.IS_HTTPS):
             self.send_header(
                 "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
             )
@@ -397,6 +397,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             "/api/security/totp/enable": self._handle_totp_enable,
             "/api/security/totp/disable": self._handle_totp_disable,
             "/api/security/sessions/revoke-others": self._handle_revoke_other_sessions,
+            "/api/security/sessions/revoke-all": self._handle_revoke_all_sessions,
             "/api/security/vault": self._handle_create_vault_note,
         }
         handler = routes.get(path)
@@ -641,16 +642,25 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self, user, remember_me: bool, event_type: str = "login_success"
     ) -> None:
         user_id = int(user["id"]) if "id" in user.keys() else int(user["user_id"])
+        ip = self._client_ip()
         ua = sanitize_user_agent(self.headers.get("User-Agent", ""))
+        is_new_device = self.db.is_new_client_device(user_id, ip, ua)
         session = self.db.create_session(
-            user_id, remember_me, ip_address=self._client_ip(), user_agent=ua
+            user_id, remember_me, ip_address=ip, user_agent=ua
         )
         self.db.log_security_event(
             user_id,
             event_type,
-            self._client_ip(),
-            f"Signed in ({'Persistent' if remember_me else 'Tab Session'})",
+            ip,
+            f"Signed in ({'Persistent' if remember_me else 'Tab Session'}) [{ua[:80]}]",
         )
+        if is_new_device:
+            self.db.log_security_event(
+                user_id,
+                "new_device_login",
+                ip,
+                f"New device or IP login detected [{ua[:100]}]",
+            )
 
         max_age = int(session["ttl_seconds"]) if remember_me else None
         cookie = self._build_session_cookie(str(session["session_token"]), max_age)
@@ -1412,6 +1422,12 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         pending_secret = str(user["totp_pending_secret"])
         matched_step = verify_totp_code(pending_secret, code, last_used_step=-1)
         if matched_step is None:
+            self.db.log_security_event(
+                user_id,
+                "2fa_enable_failed",
+                self._client_ip(),
+                "Invalid 6-digit code during 2FA activation",
+            )
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Invalid 6-digit authenticator code."},
@@ -1420,14 +1436,19 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
 
         recovery_codes = generate_recovery_codes(6)
         self.db.enable_totp(user_id, pending_secret, matched_step, recovery_codes)
+        revoked_others = self.db.revoke_other_sessions(user_id, str(session["token_hash"]))
         self.db.log_security_event(
-            user_id, "2fa_enabled", self._client_ip(), "Enabled TOTP 2FA"
+            user_id,
+            "2fa_enabled",
+            self._client_ip(),
+            f"Enabled TOTP 2FA (revoked {revoked_others} prior session(s))",
         )
         self._send_json(
             HTTPStatus.OK,
             {
                 "message": "2FA enabled! Save these backup recovery codes safely.",
                 "recoveryCodes": recovery_codes,
+                "revokedOtherSessions": revoked_others,
             },
         )
 
@@ -1450,6 +1471,12 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         if not verify_password(
             password, str(user["password_salt"]), str(user["password_hash"])
         ):
+            self.db.log_security_event(
+                user_id,
+                "2fa_disable_failed",
+                self._client_ip(),
+                "Incorrect password during 2FA disable attempt",
+            )
             self._send_json(
                 HTTPStatus.UNAUTHORIZED,
                 {"error": "Current password is incorrect."},
@@ -1457,6 +1484,12 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             return
 
         if not self.db.verify_second_factor(user_id, code):
+            self.db.log_security_event(
+                user_id,
+                "2fa_disable_failed",
+                self._client_ip(),
+                "Invalid 2FA or recovery code during 2FA disable attempt",
+            )
             self._send_json(
                 HTTPStatus.UNAUTHORIZED,
                 {"error": "Valid 2FA or recovery code required to disable 2FA."},
@@ -1506,6 +1539,25 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self._send_json(
             HTTPStatus.OK,
             {"message": f"Signed out of {revoked} other device(s).", "revoked": revoked},
+        )
+
+    def _handle_revoke_all_sessions(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        user_id = int(session["user_id"])
+        revoked = self.db.revoke_all_sessions(user_id)
+        self.db.log_security_event(
+            user_id,
+            "sessions_revoked_all",
+            self._client_ip(),
+            f"Signed out of all {revoked} active session(s)",
+        )
+        clear_cookie = self._build_session_cookie("", 0)
+        self._send_json(
+            HTTPStatus.OK,
+            {"message": f"Signed out of all {revoked} device(s).", "revoked": revoked},
+            cookies=[clear_cookie],
         )
 
     def _handle_create_vault_note(self) -> None:

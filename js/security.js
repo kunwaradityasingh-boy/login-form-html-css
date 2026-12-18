@@ -26,6 +26,7 @@
 
   const sessionsList = document.getElementById("sessions-list");
   const revokeOthersBtn = document.getElementById("revoke-others-btn");
+  const revokeAllBtn = document.getElementById("revoke-all-btn");
   const auditList = document.getElementById("security-audit-list");
 
   const vaultForm = document.getElementById("vault-form");
@@ -529,6 +530,23 @@
       showStatus(data.message, "success");
       await loadSecurityOverview();
     });
+
+    if (revokeAllBtn) {
+      revokeAllBtn.addEventListener("click", async () => {
+        clearStatus();
+        const { ok, data } = await window.AuthApi.request(
+          "/api/security/sessions/revoke-all",
+          { method: "POST", body: {} }
+        );
+        if (!ok) {
+          showStatus(data.error || "Unable to sign out all devices.", "error");
+          return;
+        }
+        if (window.AuthApi && typeof window.AuthApi.signOutLocal === "function") {
+          window.AuthApi.signOutLocal(data.message);
+        }
+      });
+    }
 
     sessionsList.addEventListener("click", async (event) => {
       const btn = event.target.closest(".session-revoke-btn");

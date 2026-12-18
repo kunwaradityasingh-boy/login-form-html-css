@@ -1135,7 +1135,8 @@
                   <span class="chart-caption">Client AES-256-GCM</span>
                 </div>
                 <p class="sec-sub">
-                  Secrets are encrypted in your browser with your Vault Passphrase before reaching SQLite.
+                  Secrets are encrypted in your browser with AES-256-GCM before reaching encrypted storage.
+                  Your Vault Passphrase never leaves memory and <strong>cannot be recovered by the server</strong> if forgotten.
                 </p>
 
                 <form id="vault-form" class="tx-form" novalidate>
@@ -1185,13 +1186,22 @@
               <section class="dash-card" aria-labelledby="sessions-heading">
                 <div class="card-header">
                   <h2 id="sessions-heading">Active Device Sessions</h2>
-                  <button
-                    type="button"
-                    id="revoke-others-btn"
-                    class="dash-btn-secondary compact"
-                  >
-                    Revoke Others
-                  </button>
+                  <div class="pro-item-actions">
+                    <button
+                      type="button"
+                      id="revoke-others-btn"
+                      class="dash-btn-secondary compact"
+                    >
+                      Revoke Others
+                    </button>
+                    <button
+                      type="button"
+                      id="revoke-all-btn"
+                      class="dash-btn-logout compact"
+                    >
+                      Sign Out All
+                    </button>
+                  </div>
                 </div>
                 <ul id="sessions-list" class="pro-list"></ul>
               </section>

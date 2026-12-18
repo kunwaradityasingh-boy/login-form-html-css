@@ -833,6 +833,15 @@
 
   window.AuthApi = {
     request: apiRequest,
+    signOutLocal: (message) => {
+      stopSessionTimer();
+      csrfToken = "";
+      clearSensitiveInputs();
+      writeStorage(STORAGE_KEYS.logoutSync, String(Date.now()));
+      window.dispatchEvent(new CustomEvent("auth:signedout"));
+      showStatus(message || "You have been signed out.", "success");
+      switchView("login", { preserveStatus: true });
+    },
   };
 
   init();

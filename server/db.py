@@ -1413,6 +1413,55 @@ class Database:
             )
             return int(cursor.rowcount)
 
+    def revoke_all_sessions(self, user_id: int) -> int:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM sessions WHERE user_id = ?;",
+                (user_id,),
+            )
+            return int(cursor.rowcount)
+
+    def is_new_client_device(
+        self, user_id: int, ip_address: str, user_agent: str
+    ) -> bool:
+        """Return True if user has signed in before and this IP/UA pair is new."""
+        ua_tag = (user_agent or "Unknown Client")[:60]
+        with self._connect() as conn:
+            prior = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt FROM security_audit_logs
+                WHERE user_id = ?
+                  AND event_type IN ('login_success', 'login_totp', 'login_recovery');
+                """,
+                (user_id,),
+            ).fetchone()
+            if not prior or int(prior["cnt"]) == 0:
+                return False
+
+            seen_log = conn.execute(
+                """
+                SELECT 1 FROM security_audit_logs
+                WHERE user_id = ?
+                  AND event_type IN ('login_success', 'login_totp', 'login_recovery')
+                  AND ip_address = ?
+                  AND details LIKE ?
+                LIMIT 1;
+                """,
+                (user_id, ip_address[:64], f"%{ua_tag}%"),
+            ).fetchone()
+            if seen_log:
+                return False
+
+            seen_sess = conn.execute(
+                """
+                SELECT 1 FROM sessions
+                WHERE user_id = ? AND ip_address = ? AND user_agent = ?
+                LIMIT 1;
+                """,
+                (user_id, ip_address, user_agent),
+            ).fetchone()
+            return seen_sess is None
+
     def list_vault_notes(self, user_id: int) -> list[dict[str, object]]:
         with self._connect() as conn:
             rows = conn.execute(

@@ -27,3 +27,6 @@ jobs:
 
       - name: Run syntax, frontend security audit, and integration tests
         run: python scripts/verify.py
+
+      - name: Verify dependency integrity
+        run: pip check
