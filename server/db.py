@@ -175,6 +175,12 @@ CREATE TABLE IF NOT EXISTS vault_notes (
     created_at INTEGER NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+    bucket_key TEXT PRIMARY KEY,
+    window_start INTEGER NOT NULL,
+    hit_count INTEGER NOT NULL DEFAULT 0
+);
 """
 
 _POSTGRES_SCHEMA = (
@@ -1713,3 +1719,41 @@ class Database:
             "audit_logs": audit_logs,
             "vault_notes": self.list_vault_notes(user_id),
         }
+
+    def check_shared_rate_limit(
+        self, bucket_key: str, limit: int, window_seconds: int = 60
+    ) -> int:
+        """Database-backed sliding/fixed window rate limiter shared across workers."""
+        now = int(time.time())
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO rate_limits (bucket_key, window_start, hit_count)
+                VALUES (?, ?, 1)
+                ON CONFLICT(bucket_key) DO UPDATE SET
+                    hit_count = CASE
+                        WHEN excluded.window_start - rate_limits.window_start >= ? THEN 1
+                        ELSE rate_limits.hit_count + 1
+                    END,
+                    window_start = CASE
+                        WHEN excluded.window_start - rate_limits.window_start >= ? THEN excluded.window_start
+                        ELSE rate_limits.window_start
+                    END;
+                """,
+                (bucket_key, now, window_seconds, window_seconds),
+            )
+            row = conn.execute(
+                "SELECT window_start, hit_count FROM rate_limits WHERE bucket_key = ?;",
+                (bucket_key,),
+            ).fetchone()
+            if row and int(row["hit_count"]) == 1:
+                conn.execute(
+                    "DELETE FROM rate_limits WHERE window_start <= ?;",
+                    (now - max(window_seconds, 3600),),
+                )
+        if not row:
+            return 0
+        if int(row["hit_count"]) > limit:
+            elapsed = max(0, now - int(row["window_start"]))
+            return max(1, window_seconds - elapsed)
+        return 0

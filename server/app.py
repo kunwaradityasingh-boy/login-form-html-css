@@ -124,10 +124,16 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _check_rate_limit(self, bucket: str, limit: int, window_seconds: int = 60) -> bool:
+    def _check_rate_limit(
+        self, bucket: str, limit: int, window_seconds: int = 60, shared: bool = False
+    ) -> bool:
         """Return True if request is allowed; sends 429 + Retry-After and returns False if blocked."""
         key = f"{self._client_ip()}:{bucket}"
-        retry = self.rate_limiter.check(key, limit, window_seconds)
+        retry = (
+            self.db.check_shared_rate_limit(key, limit, window_seconds)
+            if shared
+            else self.rate_limiter.check(key, limit, window_seconds)
+        )
         if retry > 0:
             self._send_json(
                 HTTPStatus.TOO_MANY_REQUESTS,
@@ -329,7 +335,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         }
         if path in strict_paths:
             if not self._check_rate_limit(
-                f"strict:{path}", getattr(self.server, "strict_rate_limit", 12)
+                f"strict:{path}",
+                getattr(self.server, "strict_rate_limit", 12),
+                shared=True,
             ):
                 return
 
