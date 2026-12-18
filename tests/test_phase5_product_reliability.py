@@ -22,6 +22,8 @@ from server.app import create_server
 from server.db import Database
 from server.migrations import MIGRATIONS
 from server.security import compute_totp_code
+from scripts.build_desktop import compute_sha256_manifest
+from scripts.check_prod_env import evaluate_environment
 
 
 class Phase5ProductReliabilityTests(unittest.TestCase):
@@ -293,6 +295,7 @@ class Phase5ProductReliabilityTests(unittest.TestCase):
             [m.version for m in MIGRATIONS],
         )
 
+        self.assertEqual(db.rollback_last_migration(), 5)
         self.assertEqual(db.rollback_last_migration(), 4)
         self.assertEqual(db.rollback_last_migration(), 3)
         with closing(sqlite3.connect(self.db_path)) as raw:
@@ -510,6 +513,89 @@ class Phase5ProductReliabilityTests(unittest.TestCase):
         usr_events = [a["details"] for a in usr_tasks["activity"]]
         self.assertTrue(any("[Auto · User]" in d and "Bonus" in d for d in usr_events), usr_events)
         self.assertFalse(any("[Auto · Admin]" in d for d in usr_events))
+
+    def test_option_a_b_c_email_verification_delete_account_and_desktop_tools(self) -> None:
+        # 1. Production environment evaluator returns sanitized booleans cleanly
+        env_rep = evaluate_environment()
+        self.assertIn("has_database_url", env_rep)
+        self.assertIn("smtp_configured", env_rep)
+
+        # 2. Desktop SHA-256 manifest builder generates valid hex digests
+        sums = compute_sha256_manifest([Path(__file__).resolve().parent.parent / "desktop_app.py"])
+        self.assertEqual(len(sums), 1)
+        self.assertRegex(sums[0], r"^[0-9a-f]{64}\s+desktop_app\.py$")
+
+        # 3. Email verification lifecycle + Self-service account deletion
+        op, csrf = self._register_and_login("del_user", "del_user@example.com")
+        st_ov, _, sec_ov = self._request(op, "GET", "/api/security/overview")
+        self.assertEqual(st_ov, 200)
+        self.assertFalse(sec_ov["email_verified"])
+
+        # Resend verification extracts token safely via mocked mailer and verifies email
+        captured_urls: list[str] = []
+
+        def fake_send_verify(_to: str, url: str, quiet: bool = False) -> bool:
+            captured_urls.append(url)
+            return True
+
+        with patch("server.app.send_verification_email", side_effect=fake_send_verify):
+            st_re, _, re_body = self._request(
+                op, "POST", "/api/auth/resend-verification", {}, headers={"X-CSRF-Token": csrf}
+            )
+            self.assertEqual(st_re, 200, re_body)
+            self.assertTrue(re_body["sent"])
+        self.assertEqual(len(captured_urls), 1)
+        token = captured_urls[0].split("verify_token=")[-1]
+
+        st_v, _, v_body = self._request(op, "POST", "/api/auth/verify-email", {"token": token})
+        self.assertEqual(st_v, 200, v_body)
+        self.assertTrue(v_body["verified"])
+
+        st_ov2, _, sec_ov2 = self._request(op, "GET", "/api/security/overview")
+        self.assertEqual(st_ov2, 200)
+        self.assertTrue(sec_ov2["email_verified"])
+
+        # Wrong password must fail account deletion (403)
+        st_bad_del, _, _ = self._request(
+            op,
+            "POST",
+            "/api/auth/delete-account",
+            {"password": "WrongPassword1"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(st_bad_del, 403)
+
+        # Correct password deletes user cleanly & revokes session
+        st_del, _, del_body = self._request(
+            op,
+            "POST",
+            "/api/auth/delete-account",
+            {"password": "StrongPass1!"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(st_del, 200, del_body)
+        self.assertTrue(del_body["deleted"])
+
+        st_after, _, _ = self._request(op, "GET", "/api/auth/me")
+        self.assertEqual(st_after, 401)
+
+        # Seeded demo admin is protected from accidental self-delete while demo seeding is active
+        adm_op = self._new_opener()
+        st_al, _, adm_data = self._request(
+            adm_op,
+            "POST",
+            "/api/auth/login",
+            {"identifier": "demo@example.com", "password": "Demo@1234", "terms": True},
+        )
+        self.assertEqual(st_al, 200)
+        st_adm_del, _, _ = self._request(
+            adm_op,
+            "POST",
+            "/api/auth/delete-account",
+            {"password": "Demo@1234"},
+            headers={"X-CSRF-Token": adm_data["csrfToken"]},
+        )
+        self.assertEqual(st_adm_del, 403)
 
 
 if __name__ == "__main__":

@@ -27,13 +27,12 @@ A 100% free, zero-dependency, security-hardened full-stack web application combi
   - **RFC 6238 Two-Factor Authentication (TOTP)** with anti-replay (`totp_last_step`), two-stage login challenge, and single-use SHA-256 backup recovery codes.
   - **Active Device Sessions** (IP/User-Agent tracking + revoke), **Security Posture Score**, **Security Audit Log**, and **Zero-Knowledge Client-Side `AES-256-GCM` Encrypted Vault**.
   - Split-screen Auth & Sidebar App Shell UI (`Inter` + `JetBrains Mono` tabular numbers).
-- **Level 7 — Industry CI/CD & Cloud Deployment Readiness:**
-  - Single-command CI verifier ([scripts/verify.py](file:///c:/Users/kunwa/login-form-html-css/scripts/verify.py)) + **GitHub Actions CI** ([.github/workflows/ci.yml](file:///c:/Users/kunwa/login-form-html-css/.github/workflows/ci.yml)).
-  - Non-root [Dockerfile](file:///c:/Users/kunwa/login-form-html-css/Dockerfile) and free-tier [render.yaml](file:///c:/Users/kunwa/login-form-html-css/render.yaml) blueprint with graceful `SIGTERM` handling.
-- **Level 8 (v2.0) — Cloud PostgreSQL, Scannable 2FA QR & Real SMTP Emails:**
-  - **Dual SQLite + PostgreSQL Persistence (`DATABASE_URL`):** Zero-dependency SQLite locally, automatic `postgresql://` support (Neon / Supabase free tier) in production via [server/db.py](file:///c:/Users/kunwa/login-form-html-css/server/db.py).
-  - **Pure-Python ISO/IEC 18004 2FA QR Code SVG:** Offline Reed-Solomon QR generator ([server/qrcode_svg.py](file:///c:/Users/kunwa/login-form-html-css/server/qrcode_svg.py)) rendered safely via `document.createElementNS` (zero third-party QR APIs, strict CSP).
-  - **Optional SMTP Password Reset Mailer:** Built-in `smtplib` TLS/STARTTLS delivery ([server/mailer.py](file:///c:/Users/kunwa/login-form-html-css/server/mailer.py)) with clean console fallback in local dev.
+- **Level 8 & 9 (v2.0–v2.5) — Cloud Postgres, Mobile QR 2FA, Automation, Desktop App & 5-Layer Docs:**
+  - **Dual SQLite + PostgreSQL Persistence (`DATABASE_URL`) & Versioned Migrations (`v1`–`v5`):** Local zero-dependency SQLite (`WAL`), production PostgreSQL (`psycopg`), online backup utility (`scripts/db_backup.py`), and environment diagnostics (`scripts/check_prod_env.py`).
+  - **Role-Based 2FA + Phone Camera QR OTP + Email Verification:** Pure-Python ISO 18004 QR generator (`server/qrcode_svg.py`), live browser RFC 6238 mobile OTP screen (`?mode=mobile-otp#s=...`), optional SMTP setup OTP / email verification links, and self-service permanent account deletion.
+  - **Automated FinTrack → TaskBoard Sync & Analytics:** Every FinTrack transaction, budget (`>=80%` alerts), goal completion, and monthly-idempotent bill log (`recurring_bill_logs`) automatically tracks onto TaskBoard with SVG Donut & Priority/Type Bar charts.
+  - **Legal & Compliance Center:** Mandatory Terms & Conditions on Login/Signup plus `<dialog>` Compliance modal (`Terms`, `Privacy`, `Security & Vault`, `Desktop`).
+  - **Windows Desktop Launcher & 5-Layer Documentation Pack:** Native App-Mode desktop runner (`desktop_app.py`), one-click Desktop shortcut & SHA-256 manifest builder (`scripts/build_desktop.py`), and full 5-layer documentation under `docs/`.
 
 ---
 
@@ -52,38 +51,38 @@ login-form-html-css/
 ├── .github/workflows/
 │   └── ci.yml
 ├── assets/
-│   └── image.jpg
+│   └── preview.jpg
 ├── css/
 │   └── style.css
+├── docs/
+│   ├── 01-research/ ... 05-production/
+│   ├── audits/
+│   └── CHANGELOG.md
 ├── js/
 │   ├── dashboard.js
 │   ├── main.js
 │   ├── security.js
 │   └── taskboard.js
 ├── scripts/
+│   ├── build_desktop.py
+│   ├── check_prod_env.py
+│   ├── db_backup.py
 │   └── verify.py
 ├── server/
-│   ├── __init__.py
 │   ├── app.py
+│   ├── automation.py
 │   ├── config.py
 │   ├── db.py
 │   ├── finance.py
 │   ├── mailer.py
+│   ├── migrations.py
 │   ├── qrcode_svg.py
 │   ├── security.py
 │   └── tasks.py
 ├── tests/
-│   ├── test_auth_api.py
-│   ├── test_finance_api.py
-│   ├── test_security_pentest.py
-│   ├── test_tasks_api.py
-│   └── test_v2_features.py
-├── .dockerignore
-├── .editorconfig
-├── .env.example
-├── .gitignore
-├── _headers
+├── AGENTS.md
 ├── app.py
+├── desktop_app.py
 ├── Dockerfile
 ├── index.html
 ├── README.md
@@ -94,17 +93,12 @@ login-form-html-css/
 
 ---
 
-## 🚀 Running Locally & Verification
+## 🚀 Running Locally, Desktop Mode & Verification
 
-1. Start the full-stack application:
-   ```bash
-   python app.py
-   ```
-2. Open `http://127.0.0.1:8000` in your browser.
-3. Run the complete CI verification suite (syntax, DOM/XSS audit, and all automated integration, red-team pentest, & v2.0 tests):
-   ```bash
-   python scripts/verify.py
-   ```
+1. **Web Mode:** Run `python app.py` and open `http://127.0.0.1:8000`.
+2. **Desktop App Mode:** Run `python desktop_app.py` (or create a one-click Desktop shortcut + SHA-256 manifest via `python scripts/build_desktop.py`).
+3. **Production Env Check:** Run `python scripts/check_prod_env.py`.
+4. **Full Verification Suite:** Run `python scripts/verify.py`.
 
 ---
 

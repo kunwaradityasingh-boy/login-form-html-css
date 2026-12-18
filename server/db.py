@@ -16,11 +16,13 @@ from .migrations import (
     list_applied_migrations,
     rollback_last_migration as run_migration_rollback,
 )
+from .automation import build_budget_alert_task, format_automation_detail
 from .security import (
     TotpSecretCipher,
     generate_token,
     hash_password,
     hash_token,
+    verify_password,
     verify_totp_code,
 )
 
@@ -183,15 +185,18 @@ class Database:
             now = int(time.time())
             if existing:
                 demo_id = int(existing["id"])
-                conn.execute("UPDATE users SET role = 'admin' WHERE id = ? AND role != 'admin';", (demo_id,))
+                conn.execute(
+                    "UPDATE users SET role = 'admin', email_verified = 1 WHERE id = ?;",
+                    (demo_id,),
+                )
                 self._seed_demo_tasks_if_empty(conn, demo_id, now)
                 return
 
             salt_hex, hash_hex = hash_password("Demo@1234")
             demo_id = conn.insert_id(
                 """
-                INSERT INTO users (username, email, role, password_salt, password_hash, created_at)
-                VALUES (?, ?, ?, ?, ?, ?);
+                INSERT INTO users (username, email, role, email_verified, password_salt, password_hash, created_at)
+                VALUES (?, ?, ?, 1, ?, ?, ?);
                 """,
                 ("demo_user", "demo@example.com", "admin", salt_hex, hash_hex, now),
             )
@@ -301,7 +306,7 @@ class Database:
         with self._connect() as conn:
             return conn.execute(
                 """
-                SELECT id, username, email, role, password_salt, password_hash,
+                SELECT id, username, email, role, email_verified, is_active, password_salt, password_hash,
                        totp_enabled, totp_secret, totp_last_step
                 FROM users
                 WHERE LOWER(email) = ? OR LOWER(username) = ?;
@@ -369,7 +374,7 @@ class Database:
                 """
                 SELECT s.token_hash, s.session_id, s.user_id, s.csrf_token, s.remember_me,
                        s.expires_at, s.ip_address, s.user_agent, s.last_seen_at,
-                       u.username, u.email, u.role, u.totp_enabled
+                       u.username, u.email, u.role, u.email_verified, u.is_active, u.totp_enabled
                 FROM sessions s
                 JOIN users u ON u.id = s.user_id
                 WHERE s.token_hash = ?;
@@ -1177,8 +1182,7 @@ class Database:
         """Auto-log FinTrack user/admin activity to TaskBoard and trigger smart budget/goal tasks."""
         now = int(time.time())
         role_tag = "Admin" if actor_role == "admin" else "User"
-        actor = (actor_name or role_tag).strip()[:30]
-        full_details = f"[Auto · {role_tag}] {actor}: {details}"[:240]
+        full_details = format_automation_detail(actor_role, actor_name, details)
 
         with self._connect() as conn:
             linked_task_id = None
@@ -1249,13 +1253,12 @@ class Database:
                             (user_id, f"{budget_month}-%"),
                         ).fetchone()["total"]
                     )
-                    pct = int((spent_p * 100) // limit_p)
-                    if pct >= 80:
-                        alert_title = f"[Auto] Budget Alert ({budget_month})"
-                        alert_prio = "critical" if pct >= 100 else "high"
-                        alert_desc = (
-                            f"Monthly spending reached {pct}% (INR {spent_p / 100:,.2f} of INR {limit_p / 100:,.2f})."
-                        )
+                    alert_spec = build_budget_alert_task(budget_month, spent_p, limit_p)
+                    if alert_spec is not None:
+                        alert_title = alert_spec["title"]
+                        alert_prio = alert_spec["priority"]
+                        alert_desc = alert_spec["description"]
+                        pct = int((spent_p * 100) // limit_p)
                         existing_alert = conn.execute(
                             "SELECT id FROM tasks WHERE user_id = ? AND title = ? LIMIT 1;",
                             (user_id, alert_title),
@@ -1411,7 +1414,7 @@ class Database:
             row = conn.execute(
                 """
                 SELECT m.token_hash, m.user_id, m.remember_me, m.expires_at,
-                       u.username, u.email, u.role, u.totp_enabled
+                       u.username, u.email, u.role, u.email_verified, u.is_active, u.totp_enabled
                 FROM mfa_challenges m
                 JOIN users u ON u.id = m.user_id
                 WHERE m.token_hash = ?;
@@ -1741,10 +1744,11 @@ class Database:
         now = int(time.time())
         with self._connect() as conn:
             user = conn.execute(
-                "SELECT totp_enabled, role FROM users WHERE id = ?;", (user_id,)
+                "SELECT totp_enabled, role, email_verified FROM users WHERE id = ?;", (user_id,)
             ).fetchone()
             totp_enabled = bool(user and int(user["totp_enabled"]) == 1)
             user_role = str(user["role"] or "user") if user else "user"
+            email_verified = bool(user and int(user["email_verified"] or 0) == 1)
 
             codes_left = int(
                 conn.execute(
@@ -1816,6 +1820,7 @@ class Database:
             "totp_enabled": totp_enabled,
             "role": user_role,
             "is_admin": user_role == "admin",
+            "email_verified": email_verified,
             "recovery_codes_remaining": codes_left,
             "security_score": min(100, score),
             "db_backend": self.backend_name,
@@ -1823,6 +1828,72 @@ class Database:
             "audit_logs": audit_logs,
             "vault_notes": self.list_vault_notes(user_id),
         }
+
+    def create_email_verification_token(self, user_id: int) -> str:
+        """Create and store a 24h email verification token hash for `user_id`."""
+        raw_token = generate_token(32)
+        expires_at = int(time.time()) + 86400
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE users
+                SET email_verify_token_hash = ?, email_verify_expires_at = ?
+                WHERE id = ?;
+                """,
+                (hash_token(raw_token), expires_at, user_id),
+            )
+        return raw_token
+
+    def verify_email_token(self, raw_token: str) -> bool:
+        """Verify and consume an email verification token."""
+        if not raw_token:
+            return False
+        now = int(time.time())
+        digest = hash_token(raw_token.strip())
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, email_verify_expires_at
+                FROM users
+                WHERE email_verify_token_hash = ?;
+                """,
+                (digest,),
+            ).fetchone()
+            if not row or int(row["email_verify_expires_at"] or 0) <= now:
+                return False
+            uid = int(row["id"])
+            conn.execute(
+                """
+                UPDATE users
+                SET email_verified = 1, email_verify_token_hash = '', email_verify_expires_at = 0
+                WHERE id = ?;
+                """,
+                (uid,),
+            )
+            conn.execute(
+                """
+                INSERT INTO security_audit_logs (user_id, event_type, ip_address, details, created_at)
+                VALUES (?, 'email_verified', 'system', 'Verified account email address', ?);
+                """,
+                (uid, now),
+            )
+        return True
+
+    def delete_user_account(self, user_id: int, password: str) -> str:
+        """Verify password and permanently delete a non-demo user account + cascaded records."""
+        with self._connect() as conn:
+            user = conn.execute(
+                "SELECT id, email, password_salt, password_hash FROM users WHERE id = ?;",
+                (user_id,),
+            ).fetchone()
+            if not user:
+                return "not_found"
+            if self.enable_demo_seed and str(user["email"]).lower() == "demo@example.com":
+                return "demo_protected"
+            if not verify_password(password, str(user["password_salt"]), str(user["password_hash"])):
+                return "invalid_password"
+            conn.execute("DELETE FROM users WHERE id = ?;", (user_id,))
+        return "deleted"
 
     def check_shared_rate_limit(
         self, bucket_key: str, limit: int, window_seconds: int = 60

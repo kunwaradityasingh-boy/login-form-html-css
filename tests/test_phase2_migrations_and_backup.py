@@ -75,7 +75,10 @@ class Phase2DatabaseReliabilityTests(unittest.TestCase):
             [m.version for m in MIGRATIONS],
         )
 
-        # Roll back migration v4 -> v3 -> v2 -> v1 and verify index removed while tables intact
+        # Roll back migration v5 -> v4 -> v3 -> v2 -> v1 and verify index removed while tables intact
+        self.assertEqual(db_again.rollback_last_migration(), 5)
+        self.assertEqual([m["version"] for m in db_again.get_applied_migrations()], [1, 2, 3, 4])
+
         rolled_v4 = db_again.rollback_last_migration()
         self.assertEqual(rolled_v4, 4)
         self.assertEqual([m["version"] for m in db_again.get_applied_migrations()], [1, 2, 3])

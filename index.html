@@ -1256,6 +1256,23 @@
             <div class="budget-track" aria-hidden="true">
               <div class="budget-fill" id="sec-score-fill"></div>
             </div>
+            <div class="sec-posture-footer">
+              <div class="pro-item-actions">
+                <span class="budget-pill" id="email-verify-pill">Email Unverified</span>
+                <button
+                  type="button"
+                  id="email-verify-btn"
+                  class="dash-btn-secondary compact"
+                  hidden
+                >
+                  Send Verification Email
+                </button>
+              </div>
+              <div class="pro-item-actions" id="sec-infra-pills" hidden>
+                <span class="chart-caption mono" id="sec-db-badge">DB: sqlite</span>
+                <span class="chart-caption mono" id="sec-smtp-badge">SMTP: off</span>
+              </div>
+            </div>
           </section>
 
           <div class="dash-grid">
@@ -1446,6 +1463,30 @@
                   <span class="chart-caption">Last 25 events</span>
                 </div>
                 <ul id="security-audit-list" class="activity-list"></ul>
+              </section>
+
+              <!-- Self-Service Account Deletion -->
+              <section class="dash-card" aria-labelledby="delete-acct-heading">
+                <div class="card-header">
+                  <h2 id="delete-acct-heading">Account Lifecycle</h2>
+                  <span class="budget-pill is-danger">Permanent</span>
+                </div>
+                <p class="sec-sub">
+                  Permanently delete your account, FinTrack records, tasks, and encrypted vault notes.
+                </p>
+                <form id="delete-account-form" class="budget-form" novalidate>
+                  <label class="sr-only" for="delete-account-password">Current Password</label>
+                  <input
+                    id="delete-account-password"
+                    type="password"
+                    maxlength="128"
+                    placeholder="Confirm current password"
+                    required
+                  />
+                  <button type="submit" id="delete-account-btn" class="dash-btn-logout">
+                    Delete Account
+                  </button>
+                </form>
               </section>
             </div>
           </div>

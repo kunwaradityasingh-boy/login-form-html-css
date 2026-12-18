@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
 from . import config
+from .automation import build_goal_completed_task, build_paid_bill_task
 from .db import Database
 from .finance import (
     CATEGORIES,
@@ -27,7 +28,12 @@ from .finance import (
     validate_month,
     validate_tx_date,
 )
-from .mailer import is_smtp_configured, send_password_reset_email, send_setup_otp_email
+from .mailer import (
+    is_smtp_configured,
+    send_password_reset_email,
+    send_setup_otp_email,
+    send_verification_email,
+)
 from .qrcode_svg import generate_qr_matrix
 from .security import (
     RateLimiter,
@@ -385,6 +391,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             "/api/auth/forgot-password",
             "/api/auth/reset-password",
             "/api/auth/verify-2fa",
+            "/api/auth/verify-email",
+            "/api/auth/resend-verification",
+            "/api/auth/delete-account",
             "/api/security/totp/enable",
             "/api/security/totp/disable",
             "/api/security/totp/email-otp",
@@ -401,6 +410,9 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             "/api/auth/register": self._handle_register,
             "/api/auth/login": self._handle_login,
             "/api/auth/verify-2fa": self._handle_verify_2fa,
+            "/api/auth/verify-email": self._handle_verify_email,
+            "/api/auth/resend-verification": self._handle_resend_verification,
+            "/api/auth/delete-account": self._handle_delete_account,
             "/api/auth/logout": self._handle_logout,
             "/api/auth/forgot-password": self._handle_forgot_password,
             "/api/auth/reset-password": self._handle_reset_password,
@@ -551,6 +563,14 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        verify_token = self.db.create_email_verification_token(user_id)
+        verify_url = f"{self._public_base_url()}/?verify_token={verify_token}"
+        send_verification_email(
+            email.strip().lower(),
+            verify_url,
+            quiet=bool(getattr(self.server, "quiet", False)),
+        )
+
         self._send_json(
             HTTPStatus.CREATED,
             {
@@ -559,6 +579,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                     "id": user_id,
                     "username": username.strip(),
                     "email": email.strip().lower(),
+                    "emailVerified": False,
                 },
             },
         )
@@ -707,6 +728,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                     "email": str(user["email"]),
                     "role": str(user["role"] or "user"),
                     "isAdmin": str(user["role"] or "user") == "admin",
+                    "emailVerified": bool(int(user["email_verified"] or 0)),
                     "totpEnabled": bool(int(user["totp_enabled"] or 0)),
                 },
             },
@@ -793,6 +815,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                     "email": str(session["email"]),
                     "role": str(session["role"] or "user"),
                     "isAdmin": str(session["role"] or "user") == "admin",
+                    "emailVerified": bool(int(session["email_verified"] or 0)),
                     "totpEnabled": bool(int(session["totp_enabled"] or 0)),
                 },
             },
@@ -882,6 +905,83 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         self._send_json(
             HTTPStatus.OK,
             {"message": "Password updated! Please sign in with your new password."},
+            cookies=[clear_cookie],
+        )
+
+    def _handle_verify_email(self) -> None:
+        body = self._read_json_body()
+        if body is None:
+            return
+        token = str(body.get("token", "")).strip()
+        if not token or not self.db.verify_email_token(token):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Verification link is invalid or has expired."},
+            )
+            return
+        self._send_json(
+            HTTPStatus.OK,
+            {"verified": True, "message": "Email verified successfully!"},
+        )
+
+    def _handle_resend_verification(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        if int(session["email_verified"] or 0) == 1:
+            self._send_json(
+                HTTPStatus.OK,
+                {"verified": True, "message": "Your email is already verified."},
+            )
+            return
+        raw_token = self.db.create_email_verification_token(int(session["user_id"]))
+        verify_url = f"{self._public_base_url()}/?verify_token={raw_token}"
+        sent = send_verification_email(
+            str(session["email"]),
+            verify_url,
+            quiet=bool(getattr(self.server, "quiet", False)),
+        )
+        msg = (
+            f"Verification link sent to {session['email']}."
+            if sent
+            else "Verification link prepared (SMTP not configured on server — check server logs locally)."
+        )
+        self._send_json(HTTPStatus.OK, {"sent": sent, "message": msg})
+
+    def _handle_delete_account(self) -> None:
+        session = self._require_session(require_csrf=True)
+        if not session:
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        password = str(body.get("password", ""))
+        if not password:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Enter your current password to permanently delete your account."},
+            )
+            return
+        outcome = self.db.delete_user_account(int(session["user_id"]), password)
+        if outcome == "demo_protected":
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"error": "Demo preview account cannot be deleted while demo mode is enabled."},
+            )
+            return
+        if outcome == "invalid_password":
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"error": "Incorrect password. Account was not deleted."},
+            )
+            return
+        if outcome != "deleted":
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Account not found."})
+            return
+        clear_cookie = self._build_session_cookie("", 0)
+        self._send_json(
+            HTTPStatus.OK,
+            {"deleted": True, "message": "Your account and personal records have been permanently deleted."},
             cookies=[clear_cookie],
         )
 
@@ -1188,19 +1288,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         if not updated:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Savings goal not found."})
             return
-        goal_done = int(updated["saved_paise"]) >= int(updated["target_paise"])
-        smart_task = (
-            {
-                "title": f"[Auto] Goal Completed: {updated['title']}",
-                "description": f"Saved INR {int(updated['saved_paise']) / 100:,.2f} of target INR {int(updated['target_paise']) / 100:,.2f}.",
-                "status": "done",
-                "priority": "medium",
-                "issue_type": "feature",
-                "due_date": "",
-            }
-            if goal_done
-            else None
-        )
+        smart_task = build_goal_completed_task(updated)
         self._auto_track_fintrack(
             session,
             "goal_contributed",
@@ -1287,14 +1375,7 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                 session,
                 "bill_logged",
                 f"Logged recurring bill '{tx['description']}' for {month} (INR {int(tx['amount_paise']) / 100:,.2f})",
-                smart_task={
-                    "title": f"[Auto] Paid Bill: {tx['description']} ({month})",
-                    "description": f"Automatically recorded recurring payment of INR {int(tx['amount_paise']) / 100:,.2f}.",
-                    "status": "done",
-                    "priority": "low",
-                    "issue_type": "task",
-                    "due_date": str(tx["tx_date"]),
-                },
+                smart_task=build_paid_bill_task(tx, month),
                 budget_month=month,
             )
         self._send_json(
@@ -1514,6 +1595,11 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
             return
         overview = self.db.get_security_overview(
             int(session["user_id"]), str(session["token_hash"])
+        )
+        overview["smtp_configured"] = is_smtp_configured()
+        overview["is_ephemeral_db"] = bool(
+            overview.get("db_backend") == "sqlite"
+            and getattr(self.db, "is_production", False)
         )
         self._send_json(HTTPStatus.OK, overview)
 

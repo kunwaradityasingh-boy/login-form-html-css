@@ -2,6 +2,11 @@
 
 All notable milestones implemented and verified via `scripts/verify.py`:
 
+## v2.5.0 — Options A, B & C (Cloud Env Diagnostics, Identity Lifecycle, Desktop App & Preview Refresh)
+- **Option A:** Added `scripts/check_prod_env.py`, Admin Security Center DB/SMTP status badges (`smtp_configured`, `is_ephemeral_db`), and `render.yaml` deployment guidance.
+- **Option B:** Migration `v5` (`email_verification_and_account_status`), `/api/auth/verify-email`, `/api/auth/resend-verification`, password-confirmed `/api/auth/delete-account`, and modular extraction of `server/automation.py`.
+- **Option C:** Windows App-Mode standalone Desktop launcher (`desktop_app.py`), Desktop shortcut & SHA-256 manifest builder (`scripts/build_desktop.py`), and refreshed `assets/preview.jpg` + `README.md`.
+
 ## v2.4.0 — Global 5-Layer Documentation Pack
 - Added complete 5-layer documentation structure across `docs/01-research/`, `docs/02-design/`, `docs/03-implementation/`, `docs/04-testing/`, `docs/05-production/`, `docs/audits/`, `docs/CHANGELOG.md`, and `AGENTS.md` (with explicit `N/A` markers where applicable).
 

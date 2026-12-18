@@ -4,6 +4,13 @@
   const dashStatus = document.getElementById("dash-status");
   const secScoreValue = document.getElementById("sec-score-value");
   const secScoreFill = document.getElementById("sec-score-fill");
+  const emailVerifyPill = document.getElementById("email-verify-pill");
+  const emailVerifyBtn = document.getElementById("email-verify-btn");
+  const secInfraPills = document.getElementById("sec-infra-pills");
+  const secDbBadge = document.getElementById("sec-db-badge");
+  const secSmtpBadge = document.getElementById("sec-smtp-badge");
+  const deleteAccountForm = document.getElementById("delete-account-form");
+  const deleteAccountPassword = document.getElementById("delete-account-password");
 
   const totpStatusPill = document.getElementById("totp-status-pill");
   const totpSummary = document.getElementById("totp-summary");
@@ -325,6 +332,24 @@
     if (totpAdminDiagnostics) {
       totpAdminDiagnostics.hidden = !isCurrentAdmin;
     }
+    if (emailVerifyPill && emailVerifyBtn) {
+      const verified = Boolean(data.email_verified);
+      emailVerifyPill.className = verified ? "budget-pill is-ok" : "budget-pill is-warn";
+      emailVerifyPill.textContent = verified ? "Email Verified" : "Email Unverified";
+      emailVerifyBtn.hidden = verified;
+    }
+    if (secInfraPills) {
+      secInfraPills.hidden = !isCurrentAdmin;
+      if (isCurrentAdmin) {
+        if (secDbBadge) {
+          const dbLabel = data.is_ephemeral_db ? "DB: ephemeral-sqlite" : `DB: ${data.db_backend || "sqlite"}`;
+          secDbBadge.textContent = dbLabel;
+        }
+        if (secSmtpBadge) {
+          secSmtpBadge.textContent = data.smtp_configured ? "SMTP: ready" : "SMTP: off";
+        }
+      }
+    }
     renderSessions(data.sessions || []);
     renderAuditLogs(data.audit_logs || []);
     renderVaultNotes(data.vault_notes || []);
@@ -589,6 +614,46 @@
     totpDisableForm.addEventListener("submit", handleDisableTotp);
     vaultForm.addEventListener("submit", handleVaultSubmit);
 
+    if (emailVerifyBtn) {
+      emailVerifyBtn.addEventListener("click", async () => {
+        clearStatus();
+        const { ok, data } = await window.AuthApi.request(
+          "/api/auth/resend-verification",
+          { method: "POST", body: {} }
+        );
+        if (!ok) {
+          showStatus(data.error || "Unable to send verification email.", "error");
+          return;
+        }
+        showStatus(data.message, "success");
+      });
+    }
+
+    if (deleteAccountForm && deleteAccountPassword) {
+      deleteAccountForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        clearStatus();
+        const password = deleteAccountPassword.value;
+        if (!password) {
+          showStatus("Enter your current password to delete your account.", "error");
+          deleteAccountPassword.focus();
+          return;
+        }
+        const { ok, data } = await window.AuthApi.request("/api/auth/delete-account", {
+          method: "POST",
+          body: { password },
+        });
+        if (!ok) {
+          showStatus(data.error || "Unable to delete account.", "error");
+          return;
+        }
+        deleteAccountPassword.value = "";
+        if (window.AuthApi && typeof window.AuthApi.signOutLocal === "function") {
+          window.AuthApi.signOutLocal(data.message);
+        }
+      });
+    }
+
     revokeOthersBtn.addEventListener("click", async () => {
       clearStatus();
       const { ok, data } = await window.AuthApi.request(
@@ -668,6 +733,8 @@
       cachedSetupData = null;
       isCurrentAdmin = false;
       if (totpAdminDiagnostics) totpAdminDiagnostics.hidden = true;
+      if (secInfraPills) secInfraPills.hidden = true;
+      if (deleteAccountPassword) deleteAccountPassword.value = "";
       vaultPassphrase.value = "";
       vaultTitle.value = "";
       vaultSecret.value = "";

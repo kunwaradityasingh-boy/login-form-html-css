@@ -84,3 +84,28 @@ def send_setup_otp_email(to_email: str, code: str, quiet: bool = False) -> bool:
 
     threading.Thread(target=_worker, daemon=True).start()
     return True
+
+
+def send_verification_email(to_email: str, verify_url: str, quiet: bool = False) -> bool:
+    """Send account email-verification link if SMTP configured, else log locally."""
+    if not is_smtp_configured():
+        if not quiet:
+            print(f"\n[DEV VERIFY LINK] {verify_url}\n")
+        return False
+
+    body = (
+        "Welcome to Workspace OS,\n\n"
+        "Verify your email address by opening this link (valid for 24 hours):\n"
+        f"{verify_url}\n\n"
+        "If you did not create this account, you can ignore this email.\n"
+    )
+
+    def _worker() -> None:
+        try:
+            send_email_sync(to_email, "Workspace OS — Verify Your Email Address", body)
+        except Exception as exc:
+            if not quiet:
+                print(f"[SMTP WARNING] Failed to send verification email: {exc}")
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return True

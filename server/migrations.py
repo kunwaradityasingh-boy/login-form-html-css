@@ -247,6 +247,14 @@ _V4_DOWN_SQL = """
 DROP INDEX IF EXISTS idx_users_role;
 """
 
+_V5_UP_SQL = """
+CREATE INDEX IF NOT EXISTS idx_users_verify_token ON users(email_verify_token_hash);
+"""
+
+_V5_DOWN_SQL = """
+DROP INDEX IF EXISTS idx_users_verify_token;
+"""
+
 
 @dataclass(frozen=True)
 class Migration:
@@ -302,6 +310,20 @@ def _v4_postgres_hook(conn) -> None:
     )
 
 
+def _v5_sqlite_hook(conn) -> None:
+    _ensure_sqlite_column(conn, "users", "email_verified", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_sqlite_column(conn, "users", "is_active", "INTEGER NOT NULL DEFAULT 1")
+    _ensure_sqlite_column(conn, "users", "email_verify_token_hash", "TEXT NOT NULL DEFAULT ''")
+    _ensure_sqlite_column(conn, "users", "email_verify_expires_at", "INTEGER NOT NULL DEFAULT 0")
+
+
+def _v5_postgres_hook(conn) -> None:
+    conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 0;")
+    conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active INTEGER NOT NULL DEFAULT 1;")
+    conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verify_token_hash TEXT NOT NULL DEFAULT '';")
+    conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verify_expires_at INTEGER NOT NULL DEFAULT 0;")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         version=1,
@@ -338,6 +360,16 @@ MIGRATIONS: tuple[Migration, ...] = (
         down_postgres=_V4_DOWN_SQL,
         sqlite_pre_hook=_v4_sqlite_hook,
         postgres_pre_hook=_v4_postgres_hook,
+    ),
+    Migration(
+        version=5,
+        name="email_verification_and_account_status",
+        up_sqlite=_V5_UP_SQL,
+        up_postgres=_V5_UP_SQL,
+        down_sqlite=_V5_DOWN_SQL,
+        down_postgres=_V5_DOWN_SQL,
+        sqlite_pre_hook=_v5_sqlite_hook,
+        postgres_pre_hook=_v5_postgres_hook,
     ),
 )
 

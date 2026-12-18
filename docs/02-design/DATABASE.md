@@ -10,7 +10,7 @@ All user-owned entities enforce `FOREIGN KEY (user_id) REFERENCES users(id) ON D
 | Table | Purpose & Key Columns |
 |---|---|
 | `schema_migrations` | Versioned migration ledger (`version` PK, `name`, `checksum`, `applied_at`) |
-| `users` | `id` PK, `username` UNIQUE, `email` UNIQUE, `role` (`user`/`admin`, v4), `password_salt`, `password_hash`, `totp_secret`, `totp_pending_secret`, `totp_pending_expires_at`, `totp_enabled`, `totp_last_step`, `created_at` |
+| `users` | `id` PK, `username` UNIQUE, `email` UNIQUE, `role` (`user`/`admin`, v4), `email_verified`, `is_active`, `email_verify_token_hash`, `email_verify_expires_at` (v5), `password_salt`, `password_hash`, `totp_secret`, `totp_pending_secret`, `totp_pending_expires_at`, `totp_enabled`, `totp_last_step`, `created_at` |
 | `sessions` | `token_hash` PK, `user_id` FK, `csrf_token`, `remember_me`, `expires_at`, `session_id`, `ip_address`, `user_agent`, `last_seen_at` |
 | `login_attempts` | `attempt_key` PK (`ip:identifier` / `mfa:ip:uid`), `failed_count`, `locked_until`, `updated_at` |
 | `password_resets` | `token_hash` PK, `user_id` FK, `expires_at`, `used`, `created_at` |
@@ -34,10 +34,12 @@ All user-owned entities enforce `FOREIGN KEY (user_id) REFERENCES users(id) ON D
 - `idx_recovery_codes_user_used` (`recovery_codes(user_id, used)`)
 - `idx_tasks_user_status` (`tasks(user_id, status)`)
 - `idx_users_role` (`users(role)` — added in `v4`)
+- `idx_users_verify_token` (`users(email_verify_token_hash)` — added in `v5`)
 
 ## 3. Versioned Migration Ledger (`server/migrations.py`)
 1. **v1 (`baseline_schema`):** Core tables (SQLite + Postgres DDL parity).
 2. **v2 (`totp_expiry_and_audit_indexes`):** Ensures TOTP expiry + session metadata columns and performance indexes.
 3. **v3 (`recurring_bill_idempotency`):** Creates `recurring_bill_logs` with `PRIMARY KEY (bill_id, month)`.
 4. **v4 (`user_roles`):** Adds `users.role` (`DEFAULT 'user'`) + `idx_users_role`.
+5. **v5 (`email_verification_and_account_status`):** Adds `email_verified`, `is_active`, `email_verify_token_hash`, `email_verify_expires_at` + `idx_users_verify_token`.
 Supports checksum validation on startup and deterministic `rollback_last_migration()` down-scripts.

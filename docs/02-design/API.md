@@ -15,6 +15,9 @@ Every API response includes `X-Request-Id` (`BE-006`) and strict security header
 | `POST` | `/api/auth/register` | Strict (`12`/60s) | Public | Validates username/email/password/terms; assigns `role` |
 | `POST` | `/api/auth/login` | Global + Lockout | Public | Validates credentials + explicit `terms`; issues session or `mfaRequired` |
 | `POST` | `/api/auth/verify-2fa` | Strict + MFA Lockout | Challenge | Verifies TOTP (anti-replay) or single-use recovery code |
+| `POST` | `/api/auth/verify-email` | Strict | Token | Verifies 24h email token (`email_verified = 1`) |
+| `POST` | `/api/auth/resend-verification` | Strict | Cookie + CSRF | Re-sends email verification link via SMTP |
+| `POST` | `/api/auth/delete-account` | Strict | Cookie + CSRF | Password-confirmed permanent account + cascade deletion |
 | `POST` | `/api/auth/logout` | Global | Cookie + CSRF | Deletes current session & expires cookie |
 | `POST` | `/api/auth/forgot-password` | Strict | Public | Enumeration-safe reset trigger (always generic 200) |
 | `POST` | `/api/auth/reset-password` | Strict | Reset Token | Updates password & revokes all user sessions |

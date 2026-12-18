@@ -850,6 +850,23 @@
       }
     }
 
+    const verifyToken = params.get("verify_token");
+    if (verifyToken) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      try {
+        const { ok, data } = await apiRequest("/api/auth/verify-email", {
+          method: "POST",
+          body: { token: verifyToken },
+        });
+        showStatus(
+          data.message || data.error || "Email verification processed.",
+          ok ? "success" : "error"
+        );
+      } catch (err) {
+        showStatus(err.message || "Unable to verify email.", "error");
+      }
+    }
+
     const resetToken = params.get("reset_token");
     if (resetToken) {
       pendingResetToken = resetToken;
