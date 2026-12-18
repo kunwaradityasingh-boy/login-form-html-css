@@ -33,6 +33,7 @@
   const loginCapsWarning = document.getElementById("login-caps-warning");
   const loginSubmitBtn = document.getElementById("login-submit-btn");
   const rememberCheckbox = document.getElementById("remember-me");
+  const demoBox = document.getElementById("demo-box");
   const fillDemoBtn = document.getElementById("fill-demo-btn");
 
   const registerUsername = document.getElementById("register-username");
@@ -734,7 +735,12 @@
     }
 
     try {
+      const cfgPromise = apiRequest("/api/auth/config").catch(() => ({ ok: false, data: {} }));
       const { ok, data } = await apiRequest("/api/auth/me");
+      const cfgRes = await cfgPromise;
+      if (demoBox) {
+        demoBox.hidden = !(cfgRes.ok && cfgRes.data && cfgRes.data.demoEnabled);
+      }
       if (ok && data.user && data.session) {
         csrfToken = data.csrfToken || "";
         renderSession(data.user, data.session);

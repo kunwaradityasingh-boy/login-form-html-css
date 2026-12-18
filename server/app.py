@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import json
 import mimetypes
+import time
 from datetime import date
 from http import HTTPStatus
 from http.cookies import SimpleCookie
@@ -281,6 +282,15 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
                 return
         if path == "/api/health":
             self._send_json(HTTPStatus.OK, {"status": "ok"})
+            return
+        if path == "/api/auth/config":
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "demoEnabled": bool(self.db.enable_demo_seed),
+                    "totpConfigured": bool(self.db.totp_cipher.is_configured),
+                },
+            )
             return
         if path == "/api/auth/me":
             self._handle_me()
@@ -1282,6 +1292,12 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         session = self._require_session(require_csrf=True)
         if not session:
             return
+        if not self.db.totp_cipher.is_configured:
+            self._send_json(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"error": "2FA encryption key is not configured on this server."},
+            )
+            return
         secret = generate_totp_secret()
         self.db.set_pending_totp_secret(int(session["user_id"]), secret)
         otpauth_uri = build_otpauth_uri(secret, str(session["email"]))
@@ -1299,17 +1315,40 @@ class AuthRequestHandler(BaseHTTPRequestHandler):
         session = self._require_session(require_csrf=True)
         if not session:
             return
+        if not self.db.totp_cipher.is_configured:
+            self._send_json(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"error": "2FA encryption key is not configured on this server."},
+            )
+            return
         body = self._read_json_body()
         if body is None:
             return
 
         code = str(body.get("code", "")).strip()
         user_id = int(session["user_id"])
-        user = self.db.get_user_totp_state(user_id)
+        try:
+            user = self.db.get_user_totp_state(user_id)
+        except (ValueError, RuntimeError):
+            self.db.clear_pending_totp_secret(user_id)
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Pending 2FA setup is invalid. Please generate a new QR code."},
+            )
+            return
         if not user or not user["totp_pending_secret"]:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
                 {"error": "Start 2FA setup first before enabling."},
+            )
+            return
+
+        pending_expires = int(user["totp_pending_expires_at"] or 0)
+        if pending_expires and int(time.time()) > pending_expires:
+            self.db.clear_pending_totp_secret(user_id)
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "2FA setup expired. Please generate a new QR code and try again."},
             )
             return
 
@@ -1471,14 +1510,27 @@ def create_server(
     global_rate_limit: int = 120,
     strict_rate_limit: int = 12,
     is_https: bool | None = None,
+    enable_demo_seed: bool | None = None,
+    totp_keys: str | None = None,
 ) -> ThreadingHTTPServer:
     """Create and configure the multi-threaded Auth HTTP server."""
+    effective_https = config.IS_HTTPS if is_https is None else is_https
+    effective_demo = (
+        enable_demo_seed
+        if enable_demo_seed is not None
+        else ((not effective_https) if is_https is not None else None)
+    )
     httpd = ThreadingHTTPServer((host, port), AuthRequestHandler)
-    httpd.db = Database(db_path)  # type: ignore[attr-defined]
+    httpd.db = Database(
+        db_path,
+        enable_demo_seed=effective_demo,
+        totp_keys=totp_keys,
+        is_production=effective_https if is_https is not None else None,
+    )  # type: ignore[attr-defined]
     httpd.static_root = static_root or config.BASE_DIR  # type: ignore[attr-defined]
     httpd.quiet = quiet  # type: ignore[attr-defined]
     httpd.rate_limiter = RateLimiter()  # type: ignore[attr-defined]
     httpd.global_rate_limit = global_rate_limit  # type: ignore[attr-defined]
     httpd.strict_rate_limit = strict_rate_limit  # type: ignore[attr-defined]
-    httpd.is_https = config.IS_HTTPS if is_https is None else is_https  # type: ignore[attr-defined]
+    httpd.is_https = effective_https  # type: ignore[attr-defined]
     return httpd

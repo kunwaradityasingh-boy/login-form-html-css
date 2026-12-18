@@ -11,6 +11,7 @@ import struct
 import threading
 import time
 from collections import deque
+from pathlib import Path
 from urllib.parse import quote
 
 EMAIL_REGEX = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
@@ -156,6 +157,167 @@ def build_otpauth_uri(secret_b32: str, account_email: str, issuer: str = "FinTra
         f"otpauth://totp/{label}?secret={quote(secret_b32)}"
         f"&issuer={quote(issuer)}&algorithm=SHA1&digits=6&period=30"
     )
+
+
+class TotpSecretCipher:
+    """Authenticated encryption-at-rest for TOTP seeds with key rotation support.
+
+    Uses Python stdlib HKDF-SHA256 key derivation + SHA-256 CTR stream cipher +
+    HMAC-SHA256 (Encrypt-then-MAC). Stored format: v1:<kid>:<nonce>:<ct>:<tag>.
+    """
+
+    PREFIX = "v1:"
+
+    def __init__(self, keyring: dict[str, bytes], primary_kid: str | None = None) -> None:
+        self._keyring = dict(keyring)
+        self.primary_kid = primary_kid or (next(iter(self._keyring)) if self._keyring else "")
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(self._keyring and self.primary_kid in self._keyring)
+
+    @classmethod
+    def from_raw_keys(cls, raw_keys: str) -> "TotpSecretCipher":
+        keyring: dict[str, bytes] = {}
+        primary_kid: str | None = None
+        cleaned = (raw_keys or "").strip()
+        if not cleaned:
+            return cls(keyring, None)
+
+        entries = [part.strip() for part in cleaned.split(",") if part.strip()]
+        for idx, entry in enumerate(entries, start=1):
+            if ":" in entry:
+                kid, secret_val = entry.split(":", 1)
+                kid = re.sub(r"[^a-zA-Z0-9_-]", "", kid.strip()) or f"k{idx}"
+                secret_val = secret_val.strip()
+            else:
+                kid = f"k{idx}"
+                secret_val = entry
+            if not secret_val:
+                continue
+            master = hashlib.sha256(secret_val.encode("utf-8")).digest()
+            keyring[kid] = master
+            if primary_kid is None:
+                primary_kid = kid
+        return cls(keyring, primary_kid)
+
+    @classmethod
+    def from_env_or_dev(
+        cls,
+        db_path: Path,
+        explicit_keys: str | None = None,
+        is_production: bool = False,
+    ) -> "TotpSecretCipher":
+        if explicit_keys is not None:
+            return cls.from_raw_keys(explicit_keys)
+
+        from . import config
+
+        env_keys = config.TOTP_ENCRYPTION_KEYS or config.TOTP_ENCRYPTION_KEY
+        if env_keys:
+            return cls.from_raw_keys(env_keys)
+
+        if is_production:
+            return cls({}, None)
+
+        dev_key_file = db_path.parent / ".totp_dev.key"
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        if dev_key_file.is_file():
+            key_text = dev_key_file.read_text(encoding="utf-8").strip()
+        else:
+            key_text = secrets.token_urlsafe(32)
+            dev_key_file.write_text(key_text, encoding="utf-8")
+            try:
+                dev_key_file.chmod(0o600)
+            except OSError:
+                pass
+        return cls.from_raw_keys(f"dev1:{key_text}")
+
+    @staticmethod
+    def _derive_subkeys(master: bytes, nonce: bytes) -> tuple[bytes, bytes]:
+        enc_key = hmac.new(master, b"enc|" + nonce, hashlib.sha256).digest()
+        mac_key = hmac.new(master, b"mac|" + nonce, hashlib.sha256).digest()
+        return enc_key, mac_key
+
+    @staticmethod
+    def _keystream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
+        out = bytearray()
+        counter = 0
+        while len(out) < length:
+            block = hmac.new(
+                enc_key, nonce + struct.pack(">I", counter), hashlib.sha256
+            ).digest()
+            out.extend(block)
+            counter += 1
+        return bytes(out[:length])
+
+    @classmethod
+    def is_encrypted(cls, stored: str) -> bool:
+        return bool(stored and stored.startswith(cls.PREFIX))
+
+    def encrypt(self, plaintext_b32: str) -> str:
+        if not plaintext_b32:
+            return ""
+        if not self.is_configured:
+            raise RuntimeError("TOTP encryption key is not configured.")
+        master = self._keyring[self.primary_kid]
+        nonce = secrets.token_bytes(16)
+        enc_key, mac_key = self._derive_subkeys(master, nonce)
+        plain_bytes = plaintext_b32.strip().upper().encode("utf-8")
+        stream = self._keystream(enc_key, nonce, len(plain_bytes))
+        ct = bytes(a ^ b for a, b in zip(plain_bytes, stream))
+        aad = f"{self.PREFIX}{self.primary_kid}".encode("utf-8")
+        tag = hmac.new(mac_key, aad + b"|" + nonce + ct, hashlib.sha256).digest()
+        return ":".join(
+            [
+                "v1",
+                self.primary_kid,
+                base64.urlsafe_b64encode(nonce).decode("ascii").rstrip("="),
+                base64.urlsafe_b64encode(ct).decode("ascii").rstrip("="),
+                base64.urlsafe_b64encode(tag).decode("ascii").rstrip("="),
+            ]
+        )
+
+    @staticmethod
+    def _b64d(value: str) -> bytes:
+        padded = value + "=" * ((4 - len(value) % 4) % 4)
+        return base64.urlsafe_b64decode(padded.encode("ascii"))
+
+    def decrypt(self, stored: str) -> tuple[str, bool]:
+        """Return (plaintext_b32, needs_reencrypt)."""
+        cleaned = (stored or "").strip()
+        if not cleaned:
+            return "", False
+
+        if not cleaned.startswith(self.PREFIX):
+            # Legacy unencrypted Base32 secret from v1/v2 pre-migration rows
+            if re.fullmatch(r"[A-Z2-7]{16,64}", cleaned.upper()):
+                return cleaned.upper(), True
+            raise ValueError("Unrecognized TOTP secret format.")
+
+        if not self.is_configured:
+            raise RuntimeError("TOTP encryption key is not configured.")
+
+        parts = cleaned.split(":")
+        if len(parts) != 5:
+            raise ValueError("Malformed encrypted TOTP secret.")
+        _, kid, nonce_b64, ct_b64, tag_b64 = parts
+        master = self._keyring.get(kid)
+        if master is None:
+            raise ValueError(f"Unknown TOTP encryption key id '{kid}'.")
+
+        nonce = self._b64d(nonce_b64)
+        ct = self._b64d(ct_b64)
+        tag = self._b64d(tag_b64)
+        enc_key, mac_key = self._derive_subkeys(master, nonce)
+        aad = f"{self.PREFIX}{kid}".encode("utf-8")
+        expected_tag = hmac.new(mac_key, aad + b"|" + nonce + ct, hashlib.sha256).digest()
+        if not hmac.compare_digest(tag, expected_tag):
+            raise ValueError("TOTP secret integrity check failed.")
+
+        stream = self._keystream(enc_key, nonce, len(ct))
+        plain = bytes(a ^ b for a, b in zip(ct, stream)).decode("utf-8")
+        return plain, (kid != self.primary_kid)
 
 
 def generate_recovery_codes(count: int = 6) -> list[str]:

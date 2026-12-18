@@ -11,7 +11,13 @@ from datetime import date
 from pathlib import Path
 
 from . import config
-from .security import generate_token, hash_password, hash_token, verify_totp_code
+from .security import (
+    TotpSecretCipher,
+    generate_token,
+    hash_password,
+    hash_token,
+    verify_totp_code,
+)
 
 _SQLITE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -22,6 +28,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     totp_secret TEXT NOT NULL DEFAULT '',
     totp_pending_secret TEXT NOT NULL DEFAULT '',
+    totp_pending_expires_at INTEGER NOT NULL DEFAULT 0,
     totp_enabled INTEGER NOT NULL DEFAULT 0,
     totp_last_step INTEGER NOT NULL DEFAULT -1,
     created_at INTEGER NOT NULL
@@ -223,7 +230,12 @@ class Database:
     """Encapsulates SQLite / PostgreSQL auth, FinTech, TaskBoard, and Security storage."""
 
     def __init__(
-        self, db_path: Path | None = None, database_url: str | None = None
+        self,
+        db_path: Path | None = None,
+        database_url: str | None = None,
+        enable_demo_seed: bool | None = None,
+        totp_keys: str | None = None,
+        is_production: bool | None = None,
     ) -> None:
         explicit_url = (
             database_url
@@ -233,10 +245,29 @@ class Database:
         self.database_url = explicit_url
         self.is_postgres = explicit_url.startswith(("postgres://", "postgresql://"))
         self.db_path = Path(db_path or config.DB_PATH)
+        prod_mode = (
+            bool(is_production)
+            if is_production is not None
+            else bool(self.is_postgres or config.IS_HTTPS)
+        )
+        self.is_production = prod_mode
+        if enable_demo_seed is not None:
+            self.enable_demo_seed = bool(enable_demo_seed)
+        elif config._DEMO_SEED_FLAG in ("true", "false"):
+            self.enable_demo_seed = config.ENABLE_DEMO_SEED
+        else:
+            self.enable_demo_seed = not prod_mode
+
+        self.totp_cipher = TotpSecretCipher.from_env_or_dev(
+            db_path=self.db_path,
+            explicit_keys=totp_keys,
+            is_production=prod_mode,
+        )
         if not self.is_postgres:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
-        self._seed_demo_user()
+        if self.enable_demo_seed:
+            self._seed_demo_user()
 
     @property
     def backend_name(self) -> str:
@@ -276,9 +307,14 @@ class Database:
     def _init_schema(self) -> None:
         with self._connect() as conn:
             conn.executescript(_POSTGRES_SCHEMA if self.is_postgres else _SQLITE_SCHEMA)
-            if not self.is_postgres:
+            if self.is_postgres:
+                conn.execute(
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_expires_at INTEGER NOT NULL DEFAULT 0;"
+                )
+            else:
                 self._ensure_sqlite_column(conn, "users", "totp_secret", "TEXT NOT NULL DEFAULT ''")
                 self._ensure_sqlite_column(conn, "users", "totp_pending_secret", "TEXT NOT NULL DEFAULT ''")
+                self._ensure_sqlite_column(conn, "users", "totp_pending_expires_at", "INTEGER NOT NULL DEFAULT 0")
                 self._ensure_sqlite_column(conn, "users", "totp_enabled", "INTEGER NOT NULL DEFAULT 0")
                 self._ensure_sqlite_column(conn, "users", "totp_last_step", "INTEGER NOT NULL DEFAULT -1")
                 self._ensure_sqlite_column(conn, "sessions", "session_id", "TEXT NOT NULL DEFAULT ''")
@@ -1339,23 +1375,50 @@ class Database:
             )
 
     def set_pending_totp_secret(self, user_id: int, secret_b32: str) -> None:
+        encrypted = self.totp_cipher.encrypt(secret_b32)
+        expires_at = int(time.time()) + config.TOTP_PENDING_TTL_SECONDS
         with self._connect() as conn:
             conn.execute(
-                "UPDATE users SET totp_pending_secret = ? WHERE id = ?;",
-                (secret_b32, user_id),
+                "UPDATE users SET totp_pending_secret = ?, totp_pending_expires_at = ? WHERE id = ?;",
+                (encrypted, expires_at, user_id),
             )
 
-    def get_user_totp_state(self, user_id: int):
+    def clear_pending_totp_secret(self, user_id: int) -> None:
         with self._connect() as conn:
-            return conn.execute(
+            conn.execute(
+                "UPDATE users SET totp_pending_secret = '', totp_pending_expires_at = 0 WHERE id = ?;",
+                (user_id,),
+            )
+
+    def get_user_totp_state(self, user_id: int) -> dict[str, object] | None:
+        with self._connect() as conn:
+            row = conn.execute(
                 """
                 SELECT id, username, email, password_salt, password_hash,
-                       totp_secret, totp_pending_secret, totp_enabled, totp_last_step
+                       totp_secret, totp_pending_secret, totp_pending_expires_at,
+                       totp_enabled, totp_last_step
                 FROM users
                 WHERE id = ?;
                 """,
                 (user_id,),
             ).fetchone()
+        if not row:
+            return None
+        pending_plain = ""
+        pending_raw = str(row["totp_pending_secret"] or "")
+        if pending_raw:
+            pending_plain, _ = self.totp_cipher.decrypt(pending_raw)
+        return {
+            "id": int(row["id"]),
+            "username": str(row["username"]),
+            "email": str(row["email"]),
+            "password_salt": str(row["password_salt"]),
+            "password_hash": str(row["password_hash"]),
+            "totp_pending_secret": pending_plain,
+            "totp_pending_expires_at": int(row["totp_pending_expires_at"] or 0),
+            "totp_enabled": int(row["totp_enabled"] or 0),
+            "totp_last_step": int(row["totp_last_step"] if row["totp_last_step"] is not None else -1),
+        }
 
     def enable_totp(
         self,
@@ -1365,14 +1428,16 @@ class Database:
         recovery_codes: list[str],
     ) -> None:
         now = int(time.time())
+        encrypted = self.totp_cipher.encrypt(secret_b32)
         with self._connect() as conn:
             conn.execute(
                 """
                 UPDATE users
-                SET totp_secret = ?, totp_pending_secret = '', totp_enabled = 1, totp_last_step = ?
+                SET totp_secret = ?, totp_pending_secret = '', totp_pending_expires_at = 0,
+                    totp_enabled = 1, totp_last_step = ?
                 WHERE id = ?;
                 """,
-                (secret_b32, matched_step, user_id),
+                (encrypted, matched_step, user_id),
             )
             conn.execute("DELETE FROM recovery_codes WHERE user_id = ?;", (user_id,))
             conn.executemany(
@@ -1388,7 +1453,8 @@ class Database:
             conn.execute(
                 """
                 UPDATE users
-                SET totp_secret = '', totp_pending_secret = '', totp_enabled = 0, totp_last_step = -1
+                SET totp_secret = '', totp_pending_secret = '', totp_pending_expires_at = 0,
+                    totp_enabled = 0, totp_last_step = -1
                 WHERE id = ?;
                 """,
                 (user_id,),
@@ -1408,16 +1474,33 @@ class Database:
             if not user or int(user["totp_enabled"]) != 1:
                 return None
 
-            matched_step = verify_totp_code(
-                str(user["totp_secret"]),
-                cleaned,
-                last_used_step=int(user["totp_last_step"]),
+            stored_secret = str(user["totp_secret"] or "")
+            try:
+                plain_secret, needs_reencrypt = self.totp_cipher.decrypt(stored_secret)
+            except (ValueError, RuntimeError):
+                plain_secret, needs_reencrypt = "", False
+
+            matched_step = (
+                verify_totp_code(
+                    plain_secret,
+                    cleaned,
+                    last_used_step=int(user["totp_last_step"]),
+                )
+                if plain_secret
+                else None
             )
             if matched_step is not None:
-                conn.execute(
-                    "UPDATE users SET totp_last_step = ? WHERE id = ?;",
-                    (matched_step, user_id),
-                )
+                if needs_reencrypt and self.totp_cipher.is_configured:
+                    reencrypted = self.totp_cipher.encrypt(plain_secret)
+                    conn.execute(
+                        "UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ?;",
+                        (reencrypted, matched_step, user_id),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE users SET totp_last_step = ? WHERE id = ?;",
+                        (matched_step, user_id),
+                    )
                 return "totp"
 
             normalized_code = cleaned.upper()
@@ -1436,6 +1519,40 @@ class Database:
                 )
                 return "recovery"
         return None
+
+    def migrate_totp_secrets(self) -> int:
+        """Re-encrypt legacy plaintext or old-key TOTP secrets under the primary key."""
+        if not self.totp_cipher.is_configured:
+            raise RuntimeError("TOTP encryption key is not configured.")
+        migrated = 0
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, totp_secret, totp_pending_secret
+                FROM users
+                WHERE totp_secret != '' OR totp_pending_secret != '';
+                """
+            ).fetchall()
+            for row in rows:
+                uid = int(row["id"])
+                updates: list[str] = []
+                params: list[object] = []
+                for col in ("totp_secret", "totp_pending_secret"):
+                    raw_val = str(row[col] or "")
+                    if not raw_val:
+                        continue
+                    plain, needs_reencrypt = self.totp_cipher.decrypt(raw_val)
+                    if needs_reencrypt:
+                        updates.append(f"{col} = ?")
+                        params.append(self.totp_cipher.encrypt(plain))
+                if updates:
+                    params.append(uid)
+                    conn.execute(
+                        f"UPDATE users SET {', '.join(updates)} WHERE id = ?;",
+                        tuple(params),
+                    )
+                    migrated += 1
+        return migrated
 
     def revoke_session_by_id(self, user_id: int, session_id: str) -> bool:
         with self._connect() as conn:

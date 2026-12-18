@@ -8,6 +8,10 @@ services:
     envVars:
       - key: AUTH_HTTPS
         value: "true"
+      - key: AUTH_ENABLE_DEMO_SEED
+        value: "false"
+      - key: TOTP_ENCRYPTION_KEY
+        generateValue: true
       - key: AUTH_DB_PATH
         value: /tmp/workspace_os_auth.db
     healthCheckPath: /api/health

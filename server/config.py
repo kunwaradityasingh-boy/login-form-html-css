@@ -36,10 +36,24 @@ IS_HTTPS: bool = (
     os.environ.get("AUTH_HTTPS", "false").lower() == "true"
     or os.environ.get("RENDER", "").lower() == "true"
 )
+IS_PRODUCTION: bool = bool(IS_HTTPS or DATABASE_URL)
+
+_DEMO_SEED_FLAG: str = os.environ.get("AUTH_ENABLE_DEMO_SEED", "").strip().lower()
+ENABLE_DEMO_SEED: bool = (
+    (_DEMO_SEED_FLAG == "true")
+    if _DEMO_SEED_FLAG in ("true", "false")
+    else (not IS_PRODUCTION)
+)
+
 PUBLIC_BASE_URL: str = (
     os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
     or os.environ.get("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
 )
+
+# Dedicated TOTP encryption-at-rest keyring (comma-separated "kid:secret" or single secret)
+TOTP_ENCRYPTION_KEY: str = os.environ.get("TOTP_ENCRYPTION_KEY", "").strip()
+TOTP_ENCRYPTION_KEYS: str = os.environ.get("TOTP_ENCRYPTION_KEYS", "").strip()
+TOTP_PENDING_TTL_SECONDS: int = int(os.environ.get("TOTP_PENDING_TTL_SECONDS", "600"))
 
 # Optional SMTP email delivery
 SMTP_HOST: str = os.environ.get("SMTP_HOST", "").strip()
